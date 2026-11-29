@@ -1,156 +1,302 @@
-# Hardware guide v6 (revision of the v5 visual build manual)
+# Wiring tutorial: 3 motors + piezo drop sensor
 
-This revises the *v5 visual assembly manual (27 Nov 2026)*. The v5 pin tables are **correct**: every BCM/physical pin pair was checked, and no pin is used twice. The power and ground rules are also right. What changes below: a bench test you can do right now, a few corrections, and simplifications that cut parts and risk. Anything not mentioned here stays as v5 says.
+The build is: **Raspberry Pi 3B+**, **2 x L9110S** motor boards, **3 x N20 motors**, and a **piezo film** under the pill bowl that "hears" each pill land. Everything is powered from the Pi's one micro-USB supply. The phone app does the rest: schedule, prescriptions, label scanning and in-app alerts.
 
-> Class prototype. Dummy pills only. Power off before moving any wire.
+Wire one step, run its test, and only move on when it passes. Each test only needs the parts wired so far.
 
-## Team decisions (29 Nov)
+> **Golden rules**
+> 1. **Unplug the Pi's power before moving any wire.**
+> 2. **5 V and 3.3 V never touch each other.** Use separate breadboard rails and label them with tape.
+> 3. Dummy pills only (candy). This is a class prototype.
 
-- **No index switches.** Each dispense turns the disc a fixed angle (`degrees` per container in `config.py`, default 90). The angle comes from timing: each motor's speed is calibrated once. Trade-off: no position feedback, so small errors add up over many cycles. If a disc drifts, re-align it by hand or re-run calibration.
-- **One power supply.** The Pi's micro-USB supply also powers both L9110S boards (Pi pin 2, 5 V to driver VCC). To keep the Pi from dipping, motors **never run at the same time** and each one **soft-starts** (ramps up over 0.25 s).
-- The motor buffer (AHCT244) is **not needed**: the L9110S switches fine from the Pi's 3.3 V at 5 V VCC (tested).
+**How to read pin numbers:** the Pi header has two numbering systems. **Physical pin** = position on the header (1–40). **GPIO** = the name the code uses. The tables give both. To see your board's layout, run `pinout` on the Pi.
 
-Sections 2.1, 2.2, 2.4 and 2.8 below were written before these decisions; where they disagree, the decisions win.
+Hold the Pi with the header along the top and the USB ports on the right:
+
+```
+ top row (edge):     2  4  6  8 10 12 14 ... 38 40
+ bottom row:         1  3  5  7  9 11 13 ... 37 39      USB ports →
+```
 
 ---
 
-## 1. Bench test now: spin one motor (Pi powered from a laptop)
+## Step 0: Software (once)
 
-**Key fact:** GPIO pins only send the on/off *signal* (3.3 V, a few mA). They cannot power a motor. Motor current comes from the L9110S **VCC** pin, so the driver board needs its own power connection or nothing will turn.
-
-### Quick-test wiring (one motor, unloaded, short runs only)
-
-| From | To | Note |
-|------|----|------|
-| Pi physical pin 2 (5 V) | DUAL board **VCC** | quick test only: laptop USB is weak |
-| Pi physical pin 6 (GND) | DUAL board **GND** | |
-| Pi physical pin 12 (GPIO18) | DUAL **A-IA** | |
-| Pi physical pin 37 (GPIO26) | DUAL **A-IB** | |
-| LEFT motor red + blue | DUAL **Motor A** green block | |
-
-**Better, if you have it:** 4 x AA in a holder. Battery + goes to driver VCC, battery - goes to driver GND, *and* driver GND goes to Pi pin 6. In that case **do not** connect Pi 5 V to VCC: two positive supplies must never touch.
-
-Leave the AHCT244 buffer out for this test. Pi pin goes straight to driver IA/IB, with the existing 10 kohm pull-downs.
-
-### Run it (on the Pi)
+On the Pi, in the `100-project` folder:
 
 ```bash
-sudo systemctl stop pill-dispenser
+git pull
 ```
 ```bash
-python3 tools/motor_test.py left -s 2
+./install.sh
 ```
+
+Then `sudo raspi-config`:
+- **Interface Options > I2C > Yes**: the drop sensor needs it.
+- **Interface Options > SPI > No**: SPI shares pins with the motors.
+
+Then:
+
 ```bash
-vcgencmd get_throttled
+sudo reboot
 ```
 
-`left` = GPIO18/26, `centre` = GPIO4/7, `right` = GPIO8/9. Add `-r` to reverse. `get_throttled` should say `throttled=0x0`. Anything else means the Pi's supply sagged: stop and use the battery option.
-
-If CENTRE or RIGHT gives "pin in use": GPIO7/8/9 are SPI pins. Run `sudo raspi-config` > Interface Options > SPI > **No**, then reboot.
-
-### It didn't spin: multimeter ladder
-
-Run `python3 tools/motor_test.py left -s 20` (20 s of steady signal). Black probe on GND, then measure in this order. The first step that fails is your problem.
-
-| # | Measure | Expect | If wrong |
-|---|---------|--------|----------|
-| 1 | Pi pin 12 (GPIO18) | ~3.3 V | wrong pin, or script error: read its output |
-| 2 | Driver A-IA pin | ~3.3 V | jumper or breadboard strip problem |
-| 3 | Driver VCC | ~5 V | driver not powered (see wiring above) |
-| 4 | Across the Motor A green block | ~VCC (5 V) | driver isn't switching on 3.3 V: **this is when you need the AHCT244 buffer** (section 2.2) |
-| 5 | Step 4 OK but motor still | | loose motor lead in the green block, or the motor is stuck |
-
----
-
-## 2. Corrections and simplifications to v5
-
-### 2.1 Motor power: the buck-boost regulator is optional
-
-N20 "6 V" motors and the L9110S (rated about 2.5–12 V) can run **directly from 4 x AA**: about 6 V with fresh alkalines, 4.8 V with NiMH. That removes the 6-cell pack and the Pololu buck-boost for a class prototype. Keep the **switch + fuse** and the bulk capacitor. Use v5's 6-cell + regulator only if speed must stay constant as the batteries drain.
-
-### 2.2 AHCT244 motor buffer: test before you build it
-
-v5 adds a 5 V buffer because a 3.3 V signal *may* not count as HIGH for some L9110S variants. That's a fair worry, but measure first. If step 4 of the ladder reads ~VCC when the Pi drives IA directly, with the motor supply you'll actually use, skip the buffer. If it doesn't, build it exactly as v5 Ref 09 says (that pin table is correct).
-
-### 2.3 LCD: the second buffer is usually unnecessary
-
-With RW tied to GND (v5 does this), the LCD never sends 5 V back to the Pi. Most HD44780 modules accept 3.3 V as HIGH on a 5 V supply, so try wiring the Pi straight to RS/E/D4–D7 first. Easier still: a **PCF8574 I2C backpack** puts the LCD on the existing I2C bus and frees six GPIO pins.
-
-### 2.4 Position sensing: 3 switches, no MCP23017
-
-v5 uses HOME + INDEX per disc (6 switches) through an MCP23017. **If each disc has one pocket**, one marker per revolution is both "home" and "index", so one switch per disc is enough. Wire them directly:
-
-| Switch | Pi (BCM / physical) | Wiring |
-|--------|---------------------|--------|
-| LEFT index | GPIO10 / 19 | COM to GND, NO to pin (internal pull-up) |
-| CENTRE index | GPIO11 / 23 | same |
-| RIGHT index | GPIO15 / 10 | same (serial console must be off, see 2.9) |
-
-That drops the MCP23017, 3 switches, 6 pull-ups and their brackets. Keep v5's MCP23017 design only if a disc has several pockets.
-
-### 2.5 The speaker already exists
-
-v5 says "no speaker is in your confirmed inventory", but the parts order included a **piezo speaker (Lee PID 4963, 4 kHz)**. Driven with a 4 kHz signal from a GPIO pin, it gives the app's beep and alarm. Wire it to **GPIO16 (physical 36)** and GND. GPIO16 is keypad column 2, but keys 2/5/8/0 aren't used by the planned A/B/C/#/* controls, so leave that keypad column unconnected. For a louder sound, route it through a spare AHCT244 channel (inputs 15/17, outputs 5/3) at 5 V.
-
-### 2.6 Drop sensor (piezo film): highest risk, keep it last
-
-The film + MCP6002 + ADS1015 circuit in v5 Build 7–11 is reasonable, but it is the part most likely to eat time: calibration, and telling motor vibration apart from a real drop. Do it **after** the motors and index switches work. If it can't be tuned reliably in time, a fallback is an IR break-beam across the chute on a digital pin. The app treats "no drop seen" as uncertain either way.
-
-### 2.7 RTC is optional
-
-The Pi has to be online for Tailscale anyway, so it gets the time from the network. Skip the DS1307 unless you need offline demos. If you fit it, v5's 3.3 V I2C warning stands.
-
-### 2.8 Power for the final build
-
-A laptop USB port (0.5–0.9 A) is fine for bench tests only. The Pi 3B+ wants a **5 V, 2.5 A** supply or a 3 A power bank, as v5 says.
-
-### 2.9 Before enabling serial pins
-
-Disable the serial console (`raspi-config` > Interface Options > Serial Port > login shell **No**, hardware **No**). The button is on GPIO14 and an index switch is on GPIO15. Keep SPI off (GPIO7/8/9 are motors). Enable I2C.
-
----
-
-## 3. Pin map v6 (BCM / physical)
-
-| Function | Pins |
-|----------|------|
-| LEFT motor IA / IB | GPIO18 / 12, GPIO26 / 37 |
-| CENTRE motor IA / IB | GPIO4 / 7, GPIO7 / 26 |
-| RIGHT motor IA / IB | GPIO8 / 24, GPIO9 / 21 |
-| Index switches L / C / R | GPIO10 / 19, GPIO11 / 23, GPIO15 / 10 |
-| Speaker | GPIO16 / 36 |
-| Red button | GPIO14 / 8 |
-| I2C (ADS1015 for piezo, optional RTC/LCD backpack) | GPIO2 / 3, GPIO3 / 5 |
-| LCD RS, E, D4–D7 (parallel) | GPIO17 / 11, 27 / 13, 22 / 15, 23 / 16, 24 / 18, 25 / 22 |
-| Keypad rows R1–R4 | GPIO5 / 29, 6 / 31, 13 / 33, 19 / 35 |
-| Keypad columns C1, C3, C4 (C2 unused) | GPIO12 / 32, 20 / 38, 21 / 40 |
-
-Motor pins are also stored in `config.py` (each container's `hw` dict) for the software driver.
-
-## 4. Test every component
-
-Stop the app first so it doesn't hold the pins, then work down the list. Each test prints what you should see.
+**Before every hardware test**, stop the app so it doesn't hold the pins:
 
 ```bash
 sudo systemctl stop pill-dispenser
 ```
 
-| # | Command | Pass when |
-|---|---------|-----------|
-| 1 | `python3 tools/hw_test.py motors` | left, centre, right each turn, one after another |
-| 2 | `python3 tools/hw_test.py calibrate left` (then `centre`, `right`) | mark the disc, press Enter, count the turns, type the number |
-| 3 | `python3 tools/hw_test.py step left -n 4` | 4 x 90 deg = exactly one full turn back to the mark (adjust with `calibrate left --set <s/rev>`) |
-| 4 | `python3 tools/hw_test.py speaker` | five different beep patterns (speaker + on GPIO16, - on GND) |
-| 5 | `python3 tools/hw_test.py button` | each press prints once (button between GPIO14 and GND) |
-| 6 | `python3 tools/hw_test.py lcd` | "Pill dispenser" + "LCD OK" (adjust the contrast pot if blank) |
-| 7 | `python3 tools/hw_test.py keypad` | each key you press is printed (2/5/8/0 aren't wired) |
-| 8 | `python3 tools/hw_test.py piezo` | idle ~1.65 V; a dropped dummy pill prints HIT, motor-only running doesn't |
+---
 
-For the button, disable the serial console first (section 2.9). For the piezo test, enable I2C (`sudo raspi-config` > Interface Options > I2C) and check `i2cdetect -y 1` shows `48`.
+## Step 1: Power rails for the motor boards
 
-## 5. Switch the app to real hardware
+| Wire from | To |
+|-----------|----|
+| Pi **physical 2** (5 V) | breadboard **+ rail** (red line). Tape it "5V" |
+| Pi **physical 6** (GND) | breadboard **− rail** (blue line). Tape it "GND" |
 
-After steps 1–5 pass:
+Label the two L9110S boards **DUAL** (drives LEFT and CENTRE) and **SINGLE** (drives RIGHT). They're identical; the label is just so you can tell them apart.
+
+| Wire from | To |
+|-----------|----|
+| DUAL **VCC** | 5V rail |
+| DUAL **GND** | GND rail |
+| SINGLE **VCC** | 5V rail |
+| SINGLE **GND** | GND rail |
+
+**Check:** a red LED lights on each board when the Pi is powered.
+
+---
+
+## Step 2: LEFT motor (DUAL board, channel A)
+
+| Wire from | To |
+|-----------|----|
+| Pi **physical 12** (GPIO18) | DUAL **A-IA** |
+| Pi **physical 37** (GPIO26) | DUAL **A-IB** |
+| LEFT motor red + blue wires | DUAL **Motor A** green block (both in the same block; loosen the screws, insert, tighten, tug) |
+
+Optional but recommended: a **10 kΩ resistor** from A-IA to GND and another from A-IB to GND, so the motor stays off while the Pi boots. Your six existing pull-downs do exactly this.
+
+```bash
+python3 tools/hw_test.py motor left
+```
+
+**Pass:** spins for 2 s. `motor left -r` spins the other way.
+
+---
+
+## Step 3: CENTRE motor (DUAL board, channel B)
+
+| Wire from | To |
+|-----------|----|
+| Pi **physical 7** (GPIO4) | DUAL **B-IA** |
+| Pi **physical 26** (GPIO7) | DUAL **B-IB** |
+| CENTRE motor wires | DUAL **Motor B** green block |
+
+```bash
+python3 tools/hw_test.py motor centre
+```
+
+---
+
+## Step 4: RIGHT motor (SINGLE board, channel A)
+
+| Wire from | To |
+|-----------|----|
+| Pi **physical 24** (GPIO8) | SINGLE **A-IA** |
+| Pi **physical 21** (GPIO9) | SINGLE **A-IB** |
+| RIGHT motor wires | SINGLE **Motor A** green block |
+| SINGLE **B-IA** and **B-IB** | GND rail (unused channel, kept off) |
+
+```bash
+python3 tools/hw_test.py motor right
+```
+```bash
+python3 tools/hw_test.py motors
+```
+
+The second command spins all three, one after another.
+
+### If a motor doesn't spin
+
+| Check | How |
+|-------|-----|
+| Motor itself | Fluke on **Ω**, probes on the motor's two wires (unscrewed from the block): about 5–50 Ω is good, OL = broken solder |
+| Board powered | board LED on; Fluke **V** between VCC and GND reads about 5 V |
+| Signal arriving | run `python3 tools/hw_test.py motor left -s 20`, then measure the IA pin to GND: about 3.3 V |
+| Board output | during the same 20 s run, measure across the motor's green block: about 4–5 V. If 0, check IA/IB go to the right channel |
+| "pin in use" error | SPI is still on (step 0) or the app is running (`sudo systemctl stop pill-dispenser`) |
+
+---
+
+## Step 5: Calibrate the motors (how far = how long)
+
+**First, set the angle.** In `config.py`, each container has `"degrees": 90`. Set it to how far the disc must turn to drop exactly one pill: 360 ÷ number of pockets, or the angle from the fill spot to the drop hole for a one-pocket disc.
+
+**Then, for each motor:**
+
+```bash
+python3 tools/hw_test.py calibrate left
+```
+
+1. Draw a line on the disc edge with a marker.
+2. Press Enter. The motor runs for 3 s.
+3. Count the full turns, including fractions (e.g. `2.5`), and type the number.
+
+**Check:**
+
+```bash
+python3 tools/hw_test.py step left -n 4
+```
+
+With 90°, four moves should bring the line back to where it started.
+- **Went too far:** `calibrate left --set <smaller number>`.
+- **Not far enough:** `calibrate left --set <bigger number>`.
+
+The current value is in `data/calibration.json`. Repeat for `centre` and `right`.
+
+---
+
+## Step 6: Build the sensor board (piezo amplifier)
+
+Use a **separate breadboard**, or the far end of the big one, with **its own rails**. This board runs on **3.3 V**, never 5 V.
+
+Parts: **MCP6002** chip (8 legs), **ADS1015** board, resistors **3 x 10 kΩ, 2 x 100 kΩ, 1 x 1 MΩ, 1 x 1 kΩ**, **2 x 1N4148** diodes, **2 x 100 nF** caps, **1 x 1 µF** cap.
+
+### 6a. Power
+
+| Wire from | To |
+|-----------|----|
+| Pi **physical 1** (3.3 V) | sensor board **+ rail**. Tape it "3V3" |
+| Pi **physical 9** (GND) | sensor board **− rail**. Tape it "GND" |
+
+Push the **MCP6002** across the breadboard's centre gap, notch/dot facing left. Looking from above, pins go **1-2-3-4 along the bottom from the notch end**, then **5-6-7-8 back along the top**: pin 1 is bottom-left, pin 8 is top-left.
+
+```
+   8  7  6  5
+  ┌──────────┐
+  ◖ MCP6002  │      ◖ = notch / dot
+  └──────────┘
+   1  2  3  4
+```
+
+| Part | From | To |
+|------|------|----|
+| wire | chip **pin 8** | 3V3 rail |
+| wire | chip **pin 4** | GND rail |
+| 100 nF cap | chip **pin 8** | chip **pin 4** (keep it close to the chip) |
+
+### 6b. Middle voltage (1.65 V)
+
+Pick three empty breadboard columns and tape-label them **MID**, **REF** and **P**. Each is one electrical point.
+
+| Part | From | To |
+|------|------|----|
+| 10 kΩ | 3V3 rail | MID |
+| 10 kΩ | MID | GND rail |
+| 1 µF cap | MID (**+** leg if it has one) | GND rail |
+| wire | MID | chip **pin 3** |
+| wire | chip **pin 1** | chip **pin 2** |
+| wire | chip **pin 1** | REF |
+
+**Check:** power up and set the Fluke to **V**, black probe on GND. **MID** and **REF** should both read about **1.65 V**. If you see 0 V or 3.3 V, recheck 6a/6b. Power off again.
+
+### 6c. Sensor input (protects the chip)
+
+| Part | From | To |
+|------|------|----|
+| 1 MΩ | P | REF |
+| 100 kΩ | P | chip **pin 5** |
+| diode 1 | **plain end** on chip **pin 5** | **striped end** on REF |
+| diode 2 | **plain end** on REF | **striped end** on chip **pin 5** |
+
+The two diodes sit side by side between the same two points, facing **opposite** ways.
+
+### 6d. Amplifier and filter
+
+| Part | From | To |
+|------|------|----|
+| 100 kΩ | chip **pin 7** | chip **pin 6** |
+| 10 kΩ | chip **pin 6** | REF |
+| 1 kΩ | chip **pin 7** | an empty column, tape it **OUT** |
+| 100 nF cap | OUT | GND rail |
+
+---
+
+## Step 7: Connect the ADS1015 (the Pi can't read voltages by itself)
+
+Use the labels printed on the ADS1015 board:
+
+| ADS1015 label | To |
+|---------------|----|
+| **VDD** (or VCC) | 3V3 rail |
+| **GND** | GND rail |
+| **SCL** | Pi **physical 5** (GPIO3) |
+| **SDA** | Pi **physical 3** (GPIO2) |
+| **ADDR** | GND rail |
+| **A0** | OUT (from 6d) |
+
+Leave A1, A2, A3 and ALRT unconnected.
+
+```bash
+i2cdetect -y 1
+```
+
+**Pass:** `48` appears in the grid. If you see nothing, check SDA/SCL (often swapped) and that I2C is enabled.
+
+```bash
+python3 tools/hw_test.py piezo -s 10
+```
+
+**Pass:** "Idle level" is about 1.65 V. No sensor is connected yet, so there are no HITs.
+
+---
+
+## Step 8: Fit the piezo film under the pill bowl
+
+1. **Power off.** Connect the film's two leads: one to **P**, the other to **REF**. Not GND. Either way round works.
+2. Fix the film flat **at the bottom of the pill compartment / bowl, where pills land**, with double-sided tape. Pills should hit it directly or hit a thin plate resting on it.
+3. Cushion the bowl from the frame with foam or rubber, so motor shake doesn't reach the film.
+4. Keep the film's wires away from the motor wires, and tape them down so they don't flap.
+
+```bash
+python3 tools/hw_test.py piezo
+```
+
+**Pass:** drop a dummy pill into the bowl and you see `HIT`. Tap the table near the bowl and compare. Sitting still, there should be no HITs.
+
+---
+
+## Step 9: Teach it "pill vs motor shake"
+
+Empty all three compartments first.
+
+```bash
+python3 tools/hw_test.py piezo-calibrate
+```
+
+It measures background noise, runs each motor briefly to measure shake, then asks you to drop a dummy pill 5 times. It saves a threshold halfway between. If it says it can't tell them apart, improve the mounting from step 8, then run it again.
+
+---
+
+## Step 10: Full dispense test, per container
+
+Load each compartment with dummy pills.
+
+```bash
+python3 tools/hw_test.py dispense left
+```
+
+**Pass:** one pill drops, and it prints `PILL DETECTED`. Run it **20 times per container** and count:
+- **Two pills drop:** the pocket is too big.
+- **Pill drops but NO PILL DETECTED:** lower the threshold, or mount the film better.
+- **Nothing drops:** recalibrate the angle (step 5) or check the pocket fit.
+
+---
+
+## Step 11: Switch the app to the real hardware
 
 ```bash
 echo "PILL_DRIVER=gpio" >> data/pill.env
@@ -159,4 +305,31 @@ echo "PILL_DRIVER=gpio" >> data/pill.env
 ./install.sh
 ```
 
-The installer restarts the app. The SIM badge disappears, and Dispense Now and scheduled doses now move the real motors. The speaker beeps at dose time and sounds the alarm if a dose isn't taken. The red button marks the oldest waiting dose as taken. LCD, keypad and piezo are tested by `hw_test.py` but **not used by the app yet**. To go back to simulation, delete that line from `data/pill.env` and restart the app.
+Open the app on your phone. The yellow **SIM** badge is gone, and *Dispense Now* and scheduled doses move the real motors. Each pill is confirmed by the drop sensor. If no drop is heard, the app shows **"Nothing came out"** and does **not** count it. Check the cup.
+
+**Back to simulation:** delete that line from `data/pill.env`, then run `./install.sh`.
+
+### Alerts (in the app)
+
+- **Dose ready:** notification in the app's bell.
+- **Not taken after 15 min:** red banner on every screen, repeated every 10 min.
+- **Not taken after 60 min:** logged as **not taken**.
+- **Timings:** change them under *Settings > Reminders*.
+- **Phone pop-ups and sounds:** *Settings > This phone*. These only work while the app is open in the phone's browser, so add it to the home screen and leave it open.
+
+---
+
+## Pin summary
+
+| What | Physical pin | GPIO |
+|------|--------------|------|
+| Motor boards 5 V | 2 | – |
+| Motor boards GND | 6 | – |
+| LEFT motor IA / IB | 12 / 37 | 18 / 26 |
+| CENTRE motor IA / IB | 7 / 26 | 4 / 7 |
+| RIGHT motor IA / IB | 24 / 21 | 8 / 9 |
+| Sensor board 3.3 V | 1 | – |
+| Sensor board GND | 9 | – |
+| ADS1015 SDA / SCL | 3 / 5 | 2 / 3 |
+
+Motor pins are also in `config.py`. Optional extras for later, all off by default in `config.py`: speaker (GPIO16), "I took it" button (GPIO14), LCD (`hw_test.py lcd`).

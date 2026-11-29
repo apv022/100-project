@@ -22,6 +22,15 @@
 </header>
 
 <main>
+  <!-- urgent alert banner (any screen) -->
+  <template x-if="urgent()">
+    <div class="banner" :class="urgent().kind" @click="openNotes()">
+      <b x-text="urgent().title"></b>
+      <span x-text="urgent().message"></span>
+      <small>Tap to see all</small>
+    </div>
+  </template>
+
   <!-- ================= HOME ================= -->
   <section x-show="tab==='home'">
     <template x-for="d in state.pending" :key="d.id">
@@ -145,13 +154,14 @@
       <label>Beep again after (min) <input type="number" min="1" x-model.number="settingsForm.remind_after_min"></label>
       <label>Alarm after (min) <input type="number" min="1" x-model.number="settingsForm.alarm_after_min"></label>
       <label>Mark "not taken" after (min) <input type="number" min="5" x-model.number="settingsForm.missed_after_min"></label>
+      <label>While overdue, repeat the alert every (min, 0 = off) <input type="number" min="0" x-model.number="settingsForm.renotify_min"></label>
       <button class="primary wide" @click="saveSettings()">Save</button>
     </div>
     <div class="card form">
       <h3>This phone</h3>
       <label class="check"><input type="checkbox" x-model="soundOn" @change="saveLocal()"> Play sounds on this device when pills are ready</label>
       <button class="wide" @click="enableBrowserNotes()" x-text="noteButton()"></button>
-      <p class="muted small">Phone alerts only work while this page is open. For alerts when it's closed, set up ntfy (see README)<span x-show="state.push">: ntfy is ON</span>.</p>
+      <p class="muted small">Alerts show in the app (bell and red banner). Pop-ups and sounds on this phone work while the app is open in the browser. Tip: "Add to Home screen" and keep it open.</p>
     </div>
     <div class="card form">
       <h3>Tests</h3>

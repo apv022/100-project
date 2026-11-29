@@ -1,8 +1,5 @@
-"""Notifications: stored for the app's bell, and optionally pushed via ntfy."""
-import json
+"""In-app notifications: shown by the app's bell, banner and phone pop-ups."""
 import logging
-import threading
-import urllib.request
 import uuid
 from datetime import datetime
 
@@ -23,8 +20,6 @@ def add(kind, title, message, now=None):
         del lst[config.NOTIFICATION_LIMIT:]
     storage.update("notifications", [], push)
     log.info("notify [%s] %s: %s", kind, title, message)
-    if config.NTFY_URL:
-        threading.Thread(target=_ntfy, args=(n,), daemon=True).start()
     return n
 
 
@@ -37,18 +32,3 @@ def mark_all_read():
         for n in lst:
             n["read"] = True
     storage.update("notifications", [], mark)
-
-
-def _ntfy(n):
-    prio = {"alarm": "urgent", "missed": "high", "refill": "default"}.get(n["kind"], "default")
-    req = urllib.request.Request(
-        config.NTFY_URL, data=n["message"].encode(), method="POST",
-        headers={"Title": n["title"], "Priority": prio, "Tags": "pill"})
-    try:
-        urllib.request.urlopen(req, timeout=8).close()
-    except Exception as exc:
-        log.warning("ntfy push failed: %s", exc)
-
-
-def dumps(n):  # for logs/tests
-    return json.dumps(n)

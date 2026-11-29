@@ -69,6 +69,11 @@ def _clean_settings(body):
             if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
                 return None, f"{k} must be {lo} to {hi}."
             out[k] = v
+    if "renotify_min" in body:
+        v = body["renotify_min"]
+        if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 240:
+            return None, "Resend interval must be 0 (off) to 240 minutes."
+        out["renotify_min"] = v
     merged = {**storage.get_settings(), **out}
     if not merged["remind_after_min"] < merged["alarm_after_min"] < merged["missed_after_min"]:
         return None, "Reminder must come before the alarm, and the alarm before 'not taken'."
@@ -107,7 +112,6 @@ def create_app(start_scheduler=True):
             latest=notes[:5],
             settings=settings,
             ocr=ocr.available(),
-            push=bool(config.NTFY_URL),
         )
 
     # ---- dispensing ---------------------------------------------------
@@ -258,7 +262,7 @@ def create_app(start_scheduler=True):
         if what == "beep":
             safe(drv.beep, "test")
         elif what == "notify":
-            notify.add("info", "Test notification", "Notifications are working.")
+            notify.add("info", "Test notification", "Notifications from your pill dispenser are working.")
         else:
             return _err("Unknown test.", 404)
         return "", 204

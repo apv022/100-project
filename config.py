@@ -29,14 +29,14 @@ PILLS = [
 # Each container's hw dict: motor_ia / motor_ib pins and "degrees" = how far the
 # disc turns per dispense (360 / number of pockets). Motor speed is measured
 # with `python3 tools/hw_test.py calibrate left` and saved in data/calibration.json.
-SPEAKER_PIN = 16          # passive piezo speaker (+) ; (-) to GND. None = no speaker
-SPEAKER_FREQ = 4000       # Hz (the speaker is loudest at its rated 4 kHz)
-BUTTON_PIN = 14           # red button to GND, internal pull-up. None = no button
+ADS1015_ADDR = 0x48       # piezo drop sensor ADC (I2C bus 1)
+DROP_SENSOR = True        # use the piezo to confirm each pill (needs `hw_test.py piezo-calibrate`)
+DROP_WAIT = 1.0           # seconds to keep listening after the motor stops (pill falling)
+# Optional extras, not part of the current build (None = not fitted):
+SPEAKER_PIN = None        # passive piezo speaker on e.g. 16
+SPEAKER_FREQ = 4000
+BUTTON_PIN = None         # "I took it" button to GND on e.g. 14
 LCD_PINS = {"rs": 17, "e": 27, "d4": 22, "d5": 23, "d6": 24, "d7": 25}
-KEYPAD_ROWS = [5, 6, 13, 19]
-KEYPAD_COLS = [12, None, 20, 21]   # column 2 (keys 2 5 8 0) unwired: GPIO16 is the speaker
-KEYPAD_KEYS = ["123A", "456B", "789C", "*0#D"]
-ADS1015_ADDR = 0x48       # piezo drop sensor ADC on I2C bus 1
 MOTOR_SOFTSTART = 0.25    # seconds to ramp a motor up: easier on the Pi's 5 V supply
 MOTOR_MAX_SECONDS = 6     # safety cap on one dispense move
 
@@ -56,12 +56,8 @@ DEFAULT_SETTINGS = {
     "remind_after_min": 5,            # beep again if a dose hasn't been taken after this long
     "alarm_after_min": 15,            # sound the alarm + notify after this long
     "missed_after_min": 60,           # give up and mark the dose "not taken" after this long
+    "renotify_min": 10,               # while overdue, repeat the "take your pills" alert this often
 }
-
-# Optional phone push notifications through ntfy (https://ntfy.sh or a self-hosted
-# server). Example: PILL_NTFY_URL=https://ntfy.sh/some-long-random-topic
-# Off by default: notification text (medication names) is sent to that server.
-NTFY_URL = os.environ.get("PILL_NTFY_URL", "")
 
 # Prescription label scanning (OCR). Needs the `tesseract` command (install.sh
 # installs tesseract-ocr).

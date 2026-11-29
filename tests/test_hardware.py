@@ -1,8 +1,9 @@
-"""GpioDriver + red button against gpiozero's mock pins (skipped without gpiozero)."""
+"""GpioDriver (motors, drop sensor, optional button) against gpiozero's mock pins."""
 import os
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta
 
 os.environ["PILL_DRIVER"] = "sim"
 import config  # noqa: E402
@@ -14,18 +15,39 @@ except ImportError:  # pragma: no cover
     Device = None
 
 
+class FakePiezo:
+    """Stands in for the ADS1015: idles at 1.65 V, jumps by `bump` volts while bumping."""
+
+    def __init__(self, bump=0.0, fail=False):
+        self.bump, self.fail, self.bumping = bump, fail, False
+
+    def volts(self):
+        if self.fail:
+            raise OSError("I2C gone")
+        return 1.65 + (self.bump if self.bumping else 0.0)
+
+    def baseline(self, seconds=0.2):
+        return 1.65
+
+    def close(self):
+        pass
+
+
 @unittest.skipIf(Device is None, "gpiozero not installed")
 class GpioDriverTest(unittest.TestCase):
     def setUp(self):
         config.DATA_DIR = tempfile.mkdtemp()
         config.MOTOR_SOFTSTART = 0.01
+        config.DROP_WAIT = 0.05
+        config.BUTTON_PIN = 14
         Device.pin_factory = MockFactory(pin_class=MockPWMPin)
         from app import hardware
         self.hw = hardware
         hardware.CAL_FILE = os.path.join(config.DATA_DIR, "calibration.json")
-        self.drv = hardware.GpioDriver()
+        self.drv = hardware.GpioDriver()          # no piezo calibration yet -> no drop check
 
     def tearDown(self):
+        config.BUTTON_PIN = None
         self.drv.close()
         Device.pin_factory.reset()
 
@@ -38,13 +60,37 @@ class GpioDriverTest(unittest.TestCase):
         t = time.monotonic()
         self.assertTrue(self.drv.dispense_one(config.PILLS[0]))
         self.assertAlmostEqual(time.monotonic() - t, 0.1, delta=0.05)
-        m = self.drv.motors["pill1"]
-        self.assertFalse(m.is_active)                     # always stopped afterwards
+        self.assertFalse(self.drv.motors["pill1"].is_active)   # always stopped afterwards
 
     def test_safety_cap(self):
         self.hw.save_calibration("pill1", 1000)
         with self.assertRaises(self.hw.DispenseError):
             self.drv.dispense_one(config.PILLS[0])
+
+    def _with_piezo(self, piezo, bump_during_move):
+        self.hw.save_calibration("pill1", 0.4)
+        self.drv.piezo, self.drv.threshold = piezo, 0.3
+        real_run = self.hw.run_motor
+
+        def run(motor, secs, reverse=False):
+            piezo.bumping = bump_during_move
+            real_run(motor, secs, reverse)
+            piezo.bumping = False
+        self.hw.run_motor = run
+        try:
+            return self.drv.dispense_one(config.PILLS[0])
+        finally:
+            self.hw.run_motor = real_run
+
+    def test_drop_detected(self):
+        self.assertTrue(self._with_piezo(FakePiezo(bump=0.6), True))
+
+    def test_motor_shake_alone_is_not_a_pill(self):
+        self.assertFalse(self._with_piezo(FakePiezo(bump=0.1), True))
+
+    def test_sensor_failure_is_an_error(self):
+        with self.assertRaises(self.hw.DispenseError):
+            self._with_piezo(FakePiezo(fail=True), False)
 
     def test_button_calls_handler(self):
         hits = []
@@ -57,15 +103,25 @@ class GpioDriverTest(unittest.TestCase):
         self.assertEqual(hits, [1])
 
 
-class ButtonDoseTest(unittest.TestCase):
-    def test_take_oldest(self):
+class DoseAlertTest(unittest.TestCase):
+    def setUp(self):
         config.DATA_DIR = tempfile.mkdtemp()
+
+    def test_take_oldest(self):
         from app import doses
-        from datetime import datetime
         a = doses.create("pill1", 1, 1, now=datetime(2026, 1, 1, 8, 0))
         doses.create("pill2", 1, 1, now=datetime(2026, 1, 1, 9, 0))
         self.assertEqual(doses.take_oldest()["id"], a["id"])
         self.assertEqual(len(doses.pending()), 1)
+
+    def test_alert_repeats_until_taken(self):
+        from app import doses, notify
+        t0 = datetime(2026, 1, 1, 8, 0)
+        doses.create("pill1", 1, 1, now=t0)
+        for minute in (16, 20, 26, 37):               # alarm at 15, then every 10 min
+            doses.check(t0 + timedelta(minutes=minute))
+        alarms = [n for n in notify.all_() if n["kind"] == "alarm"]
+        self.assertEqual(len(alarms), 3)               # at 16, 26 and 37 (not 20)
 
 
 if __name__ == "__main__":

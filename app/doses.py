@@ -87,8 +87,13 @@ def check(now=None):
             resolve(d["id"], "not_taken", now)
             notify.add("missed", "Dose not taken", f"{name} from {d['ts'][11:16]} was not taken.", now)
         elif age >= s["alarm_after_min"] and d["level"] < 2:
-            _set(d["id"], level=2)
+            _set(d["id"], level=2, last_alert=now.isoformat(timespec="seconds"))
             notify.add("alarm", "Take your pills!", f"{name} has been waiting since {d['ts'][11:16]}.", now)
+        elif d["level"] >= 2 and s["renotify_min"] and d.get("last_alert"):
+            since = (now - datetime.fromisoformat(d["last_alert"])).total_seconds() / 60
+            if since >= s["renotify_min"]:      # still not taken: send it again
+                _set(d["id"], last_alert=now.isoformat(timespec="seconds"))
+                notify.add("alarm", "Take your pills!", f"{name} is still waiting since {d['ts'][11:16]}.", now)
         elif age >= s["remind_after_min"] and d["level"] < 1:
             _set(d["id"], level=1)
             safe(drv.beep, "reminder")

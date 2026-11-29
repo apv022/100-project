@@ -4,7 +4,7 @@ function dispenser() {
     tabs: [['home', 'Home'], ['schedule', 'Schedule'], ['meds', 'Meds'], ['history', 'History'], ['settings', 'Settings']],
     dayNames: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'],
     state: { containers: [], schedule: [], pending: [], next: null, busy: null, driver: '', alarm: false,
-             unread: 0, latest: [], settings: {}, ocr: false, push: false },
+             unread: 0, latest: [], settings: {}, ocr: false },
     history: [],
     notes: [],
     notesOpen: false,
@@ -108,6 +108,9 @@ function dispenser() {
 
     go(t) { this.tab = t; this.refresh(); },
 
+    urgent() {
+      return this.state.latest.find(n => !n.read && ['alarm', 'missed', 'empty', 'error'].includes(n.kind));
+    },
     container(id) { return this.state.containers.find(c => c.id === id); },
     color(id) { const c = this.container(id); return c ? c.color : '#888'; },
     label(id) { const c = this.container(id); return c ? c.label : id; },

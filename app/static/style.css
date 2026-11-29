@@ -145,6 +145,11 @@ pre { white-space: pre-wrap; font-size: 14px; background: var(--bg); padding: 8p
 .tag.not_taken, .tag.no_pill { color: var(--danger); }
 .tag.taken { color: var(--accent); }
 
+.banner { display: flex; flex-direction: column; gap: 2px; background: var(--danger); color: #fff; border-radius: 16px;
+  padding: 12px 16px; margin-bottom: 14px; cursor: pointer; font-size: 20px; animation: pulse 1s infinite alternate; }
+.banner.empty, .banner.error { background: #b35c00; animation: none; }
+.banner small { opacity: .85; font-size: 15px; }
+
 @media (max-width: 640px) {
   body { font-size: 20px; }
   .clock { font-size: 28px; white-space: nowrap; }

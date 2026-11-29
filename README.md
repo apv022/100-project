@@ -42,48 +42,39 @@ Then open `https://<pi-name>.<your-tailnet>.ts.net/` on the phone (tailnet devic
 
 ### Dose reminders and alarm
 
-When a scheduled dose is dispensed, the speaker beeps and a notification is sent. If it isn't marked taken:
+When a scheduled dose is dispensed, an in-app notification is sent (and the optional speaker beeps). If it isn't marked taken:
 
 | After (default) | What happens |
 |-----------------|--------------|
 | 5 min | reminder beep + notification |
-| 15 min | **alarm on** (speaker), urgent notification, the app turns red |
+| 15 min | **alarm**: red banner on every screen, header turns red, repeated every 10 min |
 | 60 min | dose logged as **not taken**, alarm off, notification |
 
-*I took it* (or the cup sensor, once it exists) stops it. All timings are in Settings.
+*I took it* in the app stops it. All timings are in Settings.
 
 ### Refill reminders
 
 Every day at the refill reminder time (default 18:00) the app checks each container. If it is at or below 5 pills, or the schedule says it runs out within the warning days (default 3), you get a notification. It says how many refills are left on the prescription, or to contact the prescriber if none.
 
-### Notifications
+### Notifications (in the app)
 
-- **In the app:** the bell shows unread notifications.
-- **On the phone while the page is open:** Settings > *Turn on phone notifications* and *Play sounds*.
-- **On the phone when the page is closed:** optional, through [ntfy](https://ntfy.sh). Install the ntfy app, subscribe to a long random topic name, then on the Pi:
-
-  ```bash
-  echo "PILL_NTFY_URL=https://ntfy.sh/your-long-random-topic" >> data/pill.env
-  ```
-  ```bash
-  sudo systemctl restart pill-dispenser
-  ```
-
-  Heads up: this sends notification text (medication names) to the ntfy server. Use a self-hosted ntfy on your tailnet if that matters.
+- **Bell:** every alert (dose ready, reminders, missed, refill, problems) lands here.
+- **Red banner:** urgent ones (dose not taken, missed, container empty, hardware problem) show at the top of every screen until opened. An overdue dose is re-alerted every 10 minutes (Settings).
+- **Phone pop-ups and sounds:** Settings > *This phone*. They work while the app is open in the phone's browser, so add it to the home screen and keep it open.
 
 Times use the Pi's clock. Set the timezone with `sudo raspi-config` > Localisation.
 
 ## Hardware
 
-Wiring, tests and decisions are in **`docs/hardware-guide.md`**. Short version:
+Build: 3 x N20 motors on 2 x L9110S boards + a piezo film drop sensor (MCP6002 + ADS1015), all powered by the Pi. **Step-by-step wiring, with a test after each step: `docs/hardware-guide.md`.**
 
-- **Test parts:** `python3 tools/hw_test.py motors | calibrate | step | speaker | button | lcd | keypad | piezo`.
-- **Real mode:** after calibrating the motors, put `PILL_DRIVER=gpio` in `data/pill.env` and run `./install.sh`. Motors make timed moves (`degrees` per container in `config.py`), one at a time with a soft start. The speaker beeps and alarms, and the red button marks the oldest waiting dose as taken.
-- **Driver code:** `app/hardware.py` (`GpioDriver`). Not used by the app yet: LCD, keypad, piezo drop sensor, cup sensor.
+- **Tests:** `python3 tools/hw_test.py motor left | motors | calibrate | step | piezo | piezo-calibrate | dispense`.
+- **Real mode:** `PILL_DRIVER=gpio` in `data/pill.env`, then `./install.sh`. Motors make timed moves (`degrees` per container in `config.py`), one at a time with a soft start. The piezo confirms each pill; if no drop is heard, the app reports "Nothing came out" and doesn't count it.
+- **Driver code:** `app/hardware.py` (`GpioDriver`) and `app/piezo.py`.
 
 ## Config
 
-Everything is in `config.py`: pill names, colours, container capacity, port, scheduler timing. Environment overrides, in `data/pill.env` on the Pi: `PILL_PORT`, `PILL_HOST`, `PILL_DRIVER`, `PILL_DATA_DIR`, `PILL_NTFY_URL`.
+Everything is in `config.py`: pill names, colours, container capacity, port, scheduler timing. Environment overrides, in `data/pill.env` on the Pi: `PILL_PORT`, `PILL_HOST`, `PILL_DRIVER`, `PILL_DATA_DIR`.
 
 ## Develop on a laptop
 
@@ -104,19 +95,19 @@ Open http://127.0.0.1:5000. Run the tests with `venv/bin/python -m unittest`. Fo
 | `config.py` | all settings |
 | `app/app.py` | Flask routes and JSON API |
 | `app/dispenser.py` | dispense routine: stock check, driver call, history |
-| `app/hardware.py` | hardware drivers: simulated now, GPIO stub for motors, speaker and cup sensor |
+| `app/hardware.py` | hardware drivers: simulated, and the real one (motors, drop check) |
+| `app/piezo.py` | piezo drop sensor (ADS1015 over I2C) |
 | `app/prescriptions.py` | prescriptions, pill counts, days of supply, refill reminders |
 | `app/doses.py` | doses waiting to be taken: reminder, alarm, not taken |
-| `app/notify.py` | notifications (in-app and optional ntfy push) |
+| `app/notify.py` | in-app notifications |
 | `app/ocr.py` | label scanning: Tesseract OCR and the label parser |
 | `app/scheduler.py` | background schedule checker |
 | `app/storage.py` | JSON files with safe writes (temp file then rename) |
 | `app/templates`, `app/static` | the UI (Alpine JS bundled locally, works offline) |
-| `data/` | JSON data (schedule, prescriptions, doses, history, notifications, settings) and the optional `pill.env`, git-ignored |
+| `data/` | JSON data (schedule, prescriptions, doses, history, notifications, settings, calibration) and the optional `pill.env`, git-ignored |
 | `deploy/` | systemd unit template |
-| `docs/hardware-guide.md` | wiring, bench test and revisions to the v5 build manual |
-| `tools/motor_test.py` | spin one motor from the command line (`python3 tools/motor_test.py left`) |
-| `tools/hw_test.py` | test every hardware part and calibrate the motors |
+| `docs/hardware-guide.md` | step-by-step wiring tutorial and tests |
+| `tools/hw_test.py` | test each hardware part, calibrate motors and the drop sensor |
 
 ## Troubleshooting
 
@@ -126,5 +117,5 @@ Open http://127.0.0.1:5000. Run the tests with `venv/bin/python -m unittest`. Fo
 - **Wrong times:** set the Pi's timezone (see above).
 - **Label scan got fields wrong:** fix them in the form before saving. Retake the photo closer, flat and well lit, with no glare. Handwriting won't work. *Text read from the label* in the form shows what OCR saw.
 - **Scan says OCR not installed:** run `./install.sh` again, or `sudo apt install tesseract-ocr`.
-- **No phone alerts when the page is closed:** browser notifications need the page open. Set up ntfy (above).
+- **No phone pop-ups:** they only work while the app is open in the phone's browser; check Settings > This phone.
 - **History says "Hardware error: GPIO driver not implemented yet":** `DRIVER` is set to `gpio` before the driver is written. Set it back to `sim`.

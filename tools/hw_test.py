@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Test each hardware part on its own. Pins come from config.py.
+"""Test each hardware part as you wire it. Pins come from config.py.
+Full wiring steps: docs/hardware-guide.md
 
 Stop the app first (it may own the pins):  sudo systemctl stop pill-dispenser
 
-  python3 tools/hw_test.py motors             spin left, centre, right one after another
-  python3 tools/hw_test.py calibrate left     measure how fast a disc turns (saves it)
-  python3 tools/hw_test.py step left [-n 5]   do real dispense moves (uses calibration)
-  python3 tools/hw_test.py speaker            beep patterns
-  python3 tools/hw_test.py button             print presses of the red button
-  python3 tools/hw_test.py lcd                write two lines on the LCD
-  python3 tools/hw_test.py keypad             print keys as you press them
-  python3 tools/hw_test.py piezo              watch the drop sensor; tap it
+  python3 tools/hw_test.py motor left          spin one motor (left / centre / right); -r reverses
+  python3 tools/hw_test.py motors              spin all three, one after another
+  python3 tools/hw_test.py calibrate left      time how fast a disc turns (saves it)
+  python3 tools/hw_test.py step left -n 4      do real dispense moves (uses calibration)
+  python3 tools/hw_test.py piezo               live view of the drop sensor; tap it / drop pills
+  python3 tools/hw_test.py piezo-calibrate     learn motor shake vs pill drops (saves a threshold)
+  python3 tools/hw_test.py dispense left       one full real dispense with the drop check
 
+Optional extras (not in the current build): speaker, button, lcd.
 Run with the system python3 (not the app's venv). Ctrl+C stops any test.
 """
 import argparse
@@ -39,19 +40,37 @@ def pill_for(name):
     return PILLS[NAMES[name.lower()]]
 
 
+def open_piezo():
+    from app.piezo import Piezo, PiezoError
+    try:
+        return Piezo()
+    except PiezoError as e:
+        sys.exit(f"Drop sensor problem: {e}")
+
+
 # ------------------------------------------------------------------ motors
-def t_motors(args):
+def spin(name, seconds, reverse=False):
     from app.hardware import make_motor, run_motor
+    p = pill_for(name)
+    print(f"{name:6s} (GPIO {p['hw']['motor_ia']}/{p['hw']['motor_ib']}): "
+          f"spinning {'backward' if reverse else 'forward'} {seconds:g} s")
+    m = make_motor(p)
+    try:
+        run_motor(m, seconds, reverse=reverse)
+    finally:
+        m.close()
+
+
+def t_motor(args):
+    spin(args.name, args.seconds, args.reverse)
+    print("Didn't move? See 'If a motor doesn't spin' in docs/hardware-guide.md.")
+
+
+def t_motors(args):
     for name in ("left", "centre", "right"):
-        p = pill_for(name)
-        print(f"{name:6s} (GPIO {p['hw']['motor_ia']}/{p['hw']['motor_ib']}): spinning {args.seconds:g} s")
-        m = make_motor(p)
-        try:
-            run_motor(m, args.seconds, reverse=args.reverse)
-        finally:
-            m.close()
-        time.sleep(0.5)          # one motor at a time, with a pause
-    print("Done. Each motor should have turned in turn.")
+        spin(name, args.seconds, args.reverse)
+        time.sleep(0.5)          # one motor at a time
+    print("Each motor should have turned in turn.")
 
 
 def t_calibrate(args):
@@ -59,10 +78,10 @@ def t_calibrate(args):
     p = pill_for(args.motor)
     if args.set:
         save_calibration(p["id"], args.set)
-        print(f"Saved: {args.motor} = {args.set:g} s per revolution.")
+        print(f"Saved: {args.motor} = {args.set:g} s per turn.")
         return
-    print(f"Calibrating {args.motor}. Put a tape/marker mark on the disc edge and note where it points.")
-    input("Press Enter to run the motor for %g seconds... " % args.seconds)
+    print(f"Calibrating {args.motor}. Put a marker line on the disc edge and remember where it points.")
+    input(f"Press Enter to run the motor for {args.seconds:g} seconds... ")
     m = make_motor(p)
     try:
         run_motor(m, args.seconds)
@@ -74,8 +93,8 @@ def t_calibrate(args):
     spr = args.seconds / revs
     save_calibration(p["id"], spr)
     deg = p["hw"].get("degrees", 90)
-    print(f"Saved: {spr:.3f} s per revolution. One dispense ({deg} deg) = {spr * deg / 360:.3f} s.")
-    print("Check it with:  python3 tools/hw_test.py step %s -n 4" % args.motor)
+    print(f"Saved: {spr:.3f} s per turn. One dispense ({deg} deg) = {spr * deg / 360:.3f} s.")
+    print(f"Check it:  python3 tools/hw_test.py step {args.motor} -n {round(360 / deg)}")
 
 
 def t_step(args):
@@ -94,16 +113,105 @@ def t_step(args):
             time.sleep(1.0)
     finally:
         m.close()
-    print(f"After {args.n} moves the disc should have turned {deg * args.n} deg.")
-    print(f"Turned too far? Save a SMALLER number:  python3 tools/hw_test.py calibrate {args.motor} --set <s/rev>")
-    print("Not far enough? Save a BIGGER number. Current value is in data/calibration.json.")
+    print(f"The disc should have turned {deg * args.n} deg in total.")
+    print("Went too far?  calibrate", args.motor, "--set <SMALLER number>")
+    print("Not far enough? calibrate", args.motor, "--set <BIGGER number>   (current value: data/calibration.json)")
 
 
-# --------------------------------------------------------------- speaker
+# ----------------------------------------------------------------- piezo
+def t_piezo(args):
+    pz = open_piezo()
+    try:
+        base = pz.baseline(0.5)
+        print(f"Idle level: {base:.3f} V  (should be 1.5-1.8 V; 0 or 3.3 V = wiring problem)")
+        print(f"Watching {args.seconds:g} s. Tap the sensor or drop a dummy pill. Ctrl+C to stop.")
+        end = time.monotonic() + args.seconds
+        last = 0.0
+        while time.monotonic() < end:
+            d = pz.volts() - base
+            now = time.monotonic()
+            if abs(d) > args.threshold and now - last > 0.3:
+                last = now
+                print(f"  HIT  {d:+.3f} V  {'#' * min(40, int(abs(d) * 40))}")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        pz.close()
+
+
+def t_piezo_calibrate(args):
+    from app.hardware import make_motor, run_motor, save_calibration
+    pz = open_piezo()
+    try:
+        base = pz.baseline(0.5)
+        print(f"Idle level {base:.3f} V.")
+        if not 1.2 < base < 2.1:
+            sys.exit("Idle level should be about 1.65 V. Fix the sensor board first (guide step 6).")
+        quiet = pz.peak(2.0, base)
+        print(f"1/3  Background noise: {quiet:.3f} V")
+
+        print("2/3  Motor shake. Compartments must be EMPTY. Each motor turns briefly...")
+        input("     Press Enter to start. ")
+        shake = quiet
+        for name in ("left", "centre", "right"):
+            from app.piezo import Recorder
+            rec = Recorder(pz)
+            rec.start()
+            m = make_motor(pill_for(name))
+            try:
+                run_motor(m, 0.6)
+            finally:
+                m.close()
+            time.sleep(0.3)
+            top = rec.stop()
+            shake = max(shake, top)
+            print(f"     {name:6s} shake: {top:.3f} V")
+            time.sleep(0.3)
+
+        print(f"3/3  Pill drops. Drop one dummy pill into the bowl, the way it falls from the chute, {args.drops} times.")
+        hits = []
+        for k in range(args.drops):
+            input(f"     Drop {k + 1}/{args.drops}: press Enter, then drop the pill within 3 seconds. ")
+            top = pz.peak(3.0, base)
+            hits.append(top)
+            print(f"     drop peak: {top:.3f} V")
+    except KeyboardInterrupt:
+        sys.exit("\nCancelled, nothing saved.")
+    finally:
+        pz.close()
+
+    weakest = min(hits)
+    print(f"\nLoudest motor/background: {shake:.3f} V   weakest pill drop: {weakest:.3f} V")
+    if weakest <= shake * 1.3:
+        print("Can't reliably tell a pill from motor shake. Fixes: mount the film so the pill lands on it,")
+        print("cushion the bowl from the frame (foam/rubber), or raise the amplifier gain (R5).")
+        if input("Save anyway? (y/N) ").strip().lower() != "y":
+            sys.exit("Nothing saved.")
+    threshold = round((shake + weakest) / 2, 3)
+    save_calibration("piezo", {"threshold": threshold, "shake": round(shake, 3), "weakest_drop": round(weakest, 3)})
+    print(f"Saved drop threshold {threshold:.3f} V. Next: python3 tools/hw_test.py dispense left")
+
+
+def t_dispense(args):
+    from app.hardware import DispenseError, GpioDriver
+    p = pill_for(args.motor)
+    drv = GpioDriver()
+    try:
+        if drv.piezo is None:
+            print("Note: drop sensor not active (not calibrated or not found): the pill isn't checked.")
+        ok = drv.dispense_one(p)
+        print("PILL DETECTED" if ok else "NO PILL DETECTED (empty compartment, jam, or threshold too high)")
+    except DispenseError as e:
+        print("ERROR:", e)
+    finally:
+        drv.close()
+
+
+# ---------------------------------------------------------------- extras
 def t_speaker(args):
     from app.hardware import make_speaker, play
     if config.SPEAKER_PIN is None:
-        sys.exit("SPEAKER_PIN is None in config.py")
+        sys.exit("No speaker fitted (SPEAKER_PIN is None in config.py).")
     s = make_speaker()
     try:
         for pattern in ("test", "dose", "reminder", "error", "alarm"):
@@ -112,31 +220,28 @@ def t_speaker(args):
             time.sleep(0.6)
     finally:
         s.close()
-    print("Heard nothing? Check + to GPIO%d, - to GND." % config.SPEAKER_PIN)
 
 
-# ---------------------------------------------------------------- button
 def t_button(args):
     from gpiozero import Button
+    if config.BUTTON_PIN is None:
+        sys.exit("No button fitted (BUTTON_PIN is None in config.py).")
     b = Button(config.BUTTON_PIN, pull_up=True, bounce_time=0.05)
-    print(f"Press the red button (GPIO{config.BUTTON_PIN}). Ctrl+C to stop. Testing {args.seconds:g} s.")
     count = [0]
 
     def pressed():
         count[0] += 1
         print(f"  pressed ({count[0]})")
     b.when_pressed = pressed
-    b.when_released = lambda: print("  released")
+    print(f"Press the button (GPIO{config.BUTTON_PIN}) for {args.seconds:g} s.")
     try:
         time.sleep(args.seconds)
     except KeyboardInterrupt:
         pass
     finally:
         b.close()
-    print(f"{count[0]} press(es). One press should count once.")
 
 
-# ------------------------------------------------------------------- LCD
 class Lcd:
     """Minimal HD44780 16x2 driver, 4-bit mode, write-only (RW tied to GND)."""
 
@@ -144,12 +249,13 @@ class Lcd:
         from gpiozero import DigitalOutputDevice
         self.p = {k: DigitalOutputDevice(v) for k, v in pins.items()}
         time.sleep(0.05)
-        for nib in (0x3, 0x3, 0x3, 0x2):       # reset into 4-bit mode
+        for nib in (0x3, 0x3, 0x3, 0x2):
             self._nibble(nib)
             time.sleep(0.005)
-        for cmd in (0x28, 0x0C, 0x06):          # 2 lines, display on, cursor moves right
-            self.command(cmd)
-        self.clear()
+        for cmd in (0x28, 0x0C, 0x06):
+            self._byte(cmd, 0)
+        self._byte(0x01, 0)
+        time.sleep(0.002)
 
     def _nibble(self, n):
         for i, k in enumerate(("d4", "d5", "d6", "d7")):
@@ -164,15 +270,8 @@ class Lcd:
         self._nibble(b >> 4)
         self._nibble(b & 0x0F)
 
-    def command(self, c):
-        self._byte(c, 0)
-
-    def clear(self):
-        self.command(0x01)
-        time.sleep(0.002)
-
     def write(self, line, text):
-        self.command(0x80 | (0x40 if line else 0x00))
+        self._byte(0x80 | (0x40 if line else 0x00), 0)
         for ch in text[:16].ljust(16):
             self._byte(ord(ch) if ord(ch) < 128 else ord("?"), 1)
 
@@ -186,127 +285,45 @@ def t_lcd(args):
     try:
         lcd.write(0, "Pill dispenser")
         lcd.write(1, time.strftime("LCD OK  %H:%M:%S"))
-        print("The LCD should show 'Pill dispenser' and 'LCD OK' + the time.")
-        print("Blank or solid blocks: turn the contrast pot slowly. Garbage: check D4-D7 order.")
+        print("The LCD should show 'Pill dispenser' / 'LCD OK'. Blank: turn the contrast pot.")
         time.sleep(args.seconds)
     finally:
         lcd.close()
 
 
-# ---------------------------------------------------------------- keypad
-def t_keypad(args):
-    from gpiozero import Device
-    Device.ensure_pin_factory()
-    f = Device.pin_factory
-    rows = [f.pin(n) for n in config.KEYPAD_ROWS]
-    cols = [(i, f.pin(n)) for i, n in enumerate(config.KEYPAD_COLS) if n is not None]
-    for r in rows:                      # idle rows: inputs (high impedance)
-        r.function = "input"
-        r.pull = "floating"
-    for _, c in cols:
-        c.function = "input"
-        c.pull = "up"
-    usable = "".join(config.KEYPAD_KEYS[r][c] for r in range(4) for c, _ in cols)
-    print(f"Press keys (readable: {usable}). Ctrl+C to stop. Testing {args.seconds:g} s.")
-    held = set()
-    end = time.monotonic() + args.seconds
-    try:
-        while time.monotonic() < end:
-            now = set()
-            for ri, r in enumerate(rows):
-                r.function = "output"   # drive one row low at a time
-                r.state = 0
-                time.sleep(0.0005)
-                for ci, c in cols:
-                    if not c.state:
-                        now.add(config.KEYPAD_KEYS[ri][ci])
-                r.function = "input"
-            if len(now) > 1:
-                print("  (several keys at once: ignored)", "".join(sorted(now)))
-            else:
-                for k in now - held:
-                    print("  key:", k)
-            held = now
-            time.sleep(0.03)            # also debounces
-    except KeyboardInterrupt:
-        pass
-    finally:
-        for p in rows + [c for _, c in cols]:
-            p.close()
-
-
-# ----------------------------------------------------------------- piezo
-def t_piezo(args):
-    try:
-        from smbus2 import SMBus
-    except ImportError:
-        try:
-            from smbus import SMBus
-        except ImportError:
-            sys.exit("I2C library missing:\n  sudo apt install -y python3-smbus2\n"
-                     "and enable I2C:  sudo raspi-config > Interface Options > I2C")
-    addr = config.ADS1015_ADDR
-    try:
-        bus = SMBus(1)
-        # continuous mode, A0 vs GND, +/-4.096 V range, 3300 samples/s, comparator off
-        bus.write_i2c_block_data(addr, 0x01, [0x42, 0xE3])
-    except OSError as e:
-        sys.exit(f"No ADS1015 at 0x{addr:02x} on I2C bus 1 ({e}). "
-                 "Check wiring and run: i2cdetect -y 1")
-
-    def volts():
-        hi, lo = bus.read_i2c_block_data(addr, 0x00, 2)
-        raw = ((hi << 8) | lo) >> 4
-        if raw > 2047:
-            raw -= 4096
-        return raw * 0.002            # 2 mV per step at +/-4.096 V
-
-    time.sleep(0.05)
-    base = sum(volts() for _ in range(200)) / 200
-    print(f"Idle level: {base:.3f} V (expected about 1.65 V). Tap the sensor / drop a dummy pill.")
-    print(f"Watching {args.seconds:g} s; reports jumps over {args.threshold:g} V. Ctrl+C to stop.")
-    end = time.monotonic() + args.seconds
-    last_hit = 0.0
-    peak = 0.0
-    try:
-        while time.monotonic() < end:
-            d = volts() - base
-            peak = max(peak, abs(d))
-            now = time.monotonic()
-            if abs(d) > args.threshold and now - last_hit > 0.3:   # 0.3 s lockout against ringing
-                last_hit = now
-                print(f"  HIT  {d:+.3f} V")
-    except KeyboardInterrupt:
-        pass
-    finally:
-        bus.close()
-    print(f"Biggest swing seen: {peak:.3f} V. Pick a threshold between motor-only noise and real drops.")
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="test", required=True)
+    s = sub.add_parser("motor")
+    s.add_argument("name")
+    s.add_argument("-s", "--seconds", type=float, default=2.0)
+    s.add_argument("-r", "--reverse", action="store_true")
     s = sub.add_parser("motors")
     s.add_argument("-s", "--seconds", type=float, default=1.0)
     s.add_argument("-r", "--reverse", action="store_true")
     s = sub.add_parser("calibrate")
     s.add_argument("motor")
     s.add_argument("-s", "--seconds", type=float, default=3.0, help="test run length (default 3)")
-    s.add_argument("--set", type=float, help="skip the test and save this many seconds per revolution")
+    s.add_argument("--set", type=float, help="skip the test and save this many seconds per turn")
     s = sub.add_parser("step")
     s.add_argument("motor")
     s.add_argument("-n", type=int, default=4, help="number of moves (default 4)")
-    sub.add_parser("speaker")
-    for name, default in (("button", 20.0), ("lcd", 10.0), ("keypad", 30.0)):
-        sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)
     s = sub.add_parser("piezo")
     s.add_argument("-s", "--seconds", type=float, default=30.0)
-    s.add_argument("-t", "--threshold", type=float, default=0.15)
+    s.add_argument("-t", "--threshold", type=float, default=0.1)
+    s = sub.add_parser("piezo-calibrate")
+    s.add_argument("--drops", type=int, default=5)
+    s = sub.add_parser("dispense")
+    s.add_argument("motor")
+    sub.add_parser("speaker")
+    for name, default in (("button", 20.0), ("lcd", 10.0)):
+        sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)
     args = ap.parse_args(argv)
-    if args.test != "piezo":
+    if args.test not in ("piezo",):
         need_gpiozero()
-    {"motors": t_motors, "calibrate": t_calibrate, "step": t_step, "speaker": t_speaker,
-     "button": t_button, "lcd": t_lcd, "keypad": t_keypad, "piezo": t_piezo}[args.test](args)
+    {"motor": t_motor, "motors": t_motors, "calibrate": t_calibrate, "step": t_step,
+     "piezo": t_piezo, "piezo-calibrate": t_piezo_calibrate, "dispense": t_dispense,
+     "speaker": t_speaker, "button": t_button, "lcd": t_lcd}[args.test](args)
 
 
 if __name__ == "__main__":

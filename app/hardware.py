@@ -1,7 +1,8 @@
 """Hardware drivers. The app only talks to hardware through a Driver.
 
   sim  - SimulatedDriver: no hardware, everything is logged (default)
-  gpio - GpioDriver: L9110S motors (timed moves), piezo speaker, red button
+  gpio - GpioDriver: L9110S motors (timed moves) + piezo drop sensor
+         (optional extras: speaker, "I took it" button)
 
 Switch with PILL_DRIVER=gpio in data/pill.env after calibrating each motor
 with `python3 tools/hw_test.py calibrate left|centre|right`.
@@ -41,9 +42,10 @@ def load_calibration():
         return {}
 
 
-def save_calibration(pill_id, seconds_per_rev):
+def save_calibration(key, value):
+    """key: a container id (value = seconds per revolution) or "piezo" (value = dict)."""
     cal = load_calibration()
-    cal[pill_id] = {"seconds_per_rev": round(seconds_per_rev, 4)}
+    cal[key] = value if isinstance(value, dict) else {"seconds_per_rev": round(value, 4)}
     os.makedirs(config.DATA_DIR, exist_ok=True)
     tmp = CAL_FILE + ".tmp"
     with open(tmp, "w") as f:
@@ -164,15 +166,29 @@ class SimulatedDriver(Driver):
 
 
 class GpioDriver(Driver):
-    """Real hardware: timed motor moves, piezo speaker, red button.
+    """Real hardware: timed motor moves + piezo drop sensor (+ optional speaker/button).
 
     Motors run one at a time (the app's dispense lock) with a soft start, so
-    everything can share the Pi's own 5 V supply. There is no drop sensor in
-    the loop yet, so a completed move counts as one pill dispensed."""
+    everything can share the Pi's own 5 V supply. The piezo listens while the
+    motor turns and for DROP_WAIT seconds after: a jump above the calibrated
+    threshold means a pill dropped."""
     name = "gpio"
 
     def __init__(self):
         self.motors = {p["id"]: make_motor(p) for p in config.PILLS}
+        self.piezo = None
+        self.threshold = None
+        if config.DROP_SENSOR:
+            cal = load_calibration().get("piezo")
+            if not cal:
+                log.warning("drop sensor not calibrated (tools/hw_test.py piezo-calibrate): pills are not confirmed")
+            else:
+                from .piezo import Piezo, PiezoError
+                try:
+                    self.piezo = Piezo()
+                    self.threshold = cal["threshold"]
+                except PiezoError as e:
+                    log.error("drop sensor unavailable, pills are not confirmed: %s", e)
         self.speaker = make_speaker()
         self._sound = threading.Lock()
         self._alarm = threading.Event()
@@ -187,11 +203,27 @@ class GpioDriver(Driver):
 
     def dispense_one(self, pill):
         secs = move_seconds(pill)
+        rec = None
+        if self.piezo:
+            from .piezo import Recorder
+            rec = Recorder(self.piezo)
+            rec.start()
         try:
             run_motor(self.motors[pill["id"]], secs)
         except Exception as exc:
+            if rec:
+                rec._stop.set()
             raise DispenseError(f"motor error: {exc}") from exc
-        return True
+        if rec is None:
+            return True                      # no sensor: a completed move counts as a pill
+        time.sleep(config.DROP_WAIT)         # pill is still falling
+        from .piezo import PiezoError
+        try:
+            top = rec.stop()
+        except PiezoError as exc:
+            raise DispenseError(f"{exc}. A pill may have dropped: check the cup.") from exc
+        log.info("%s drop check: peak %.3f V (threshold %.3f)", pill["id"], top, self.threshold)
+        return top >= self.threshold
 
     # --- sound (never blocks the caller) -----------------------------------
     def beep(self, pattern):
@@ -229,7 +261,7 @@ class GpioDriver(Driver):
         for m in self.motors.values():
             m.stop()
             m.close()
-        for dev in (self.speaker, self.button):
+        for dev in (self.speaker, self.button, self.piezo):
             if dev is not None:
                 dev.close()
 
