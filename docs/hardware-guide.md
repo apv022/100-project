@@ -133,7 +133,7 @@ The second command spins all three, one after another.
 
 ## Step 5: Calibrate the motors (how far = how long)
 
-**First, set the angle.** In `config.py`, each container has `"degrees": 90`. The default is **360** (one full turn per pill: the pocket passes the hole, drops the pill, and stops back at the start, away from the hole). Change it only if your disc needs something else.
+**First, set the angle.** In `config.py`, each container has `"degrees": 360`. That is **360** (one full turn per pill: the pocket passes the hole, drops the pill, and stops back at the start, away from the hole). Change it only if your disc needs something else.
 
 **Then, for each motor:**
 
