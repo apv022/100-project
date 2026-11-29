@@ -119,6 +119,8 @@ Open http://127.0.0.1:5000. Run the tests with `venv/bin/python -m unittest`. Fo
 | `app/templates`, `app/static` | the UI (Alpine JS bundled locally, works offline) |
 | `data/` | JSON data (schedule, prescriptions, doses, history, notifications, settings) and the optional `pill.env`, git-ignored |
 | `deploy/` | systemd unit template |
+| `docs/hardware-guide.md` | wiring, bench test and revisions to the v5 build manual |
+| `tools/motor_test.py` | spin one motor from the command line (`python3 tools/motor_test.py left`) |
 
 ## Troubleshooting
 

@@ -17,9 +17,12 @@ DRIVER = os.environ.get("PILL_DRIVER", "sim")
 # driver (pins, motor channel, sensor pin...). Fill it in when the hardware exists.
 # `name` is only a fallback label; the prescription name set in the app wins.
 PILLS = [
-    {"id": "pill1", "name": "Container A", "color": "#ff6b6b", "capacity": 30, "hw": {}},
-    {"id": "pill2", "name": "Container B", "color": "#4dabf7", "capacity": 30, "hw": {}},
-    {"id": "pill3", "name": "Container C", "color": "#ffd43b", "capacity": 30, "hw": {}},
+    {"id": "pill1", "name": "Container A", "color": "#ff6b6b", "capacity": 30,
+     "hw": {"motor_ia": 18, "motor_ib": 26}},   # LEFT  (BCM pins, see docs/hardware-guide.md)
+    {"id": "pill2", "name": "Container B", "color": "#4dabf7", "capacity": 30,
+     "hw": {"motor_ia": 4, "motor_ib": 7}},     # CENTRE
+    {"id": "pill3", "name": "Container C", "color": "#ffd43b", "capacity": 30,
+     "hw": {"motor_ia": 8, "motor_ib": 9}},     # RIGHT
 ]
 
 LOW_STOCK_THRESHOLD = 5       # warn at or below this many pills
