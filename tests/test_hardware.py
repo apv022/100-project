@@ -56,7 +56,7 @@ class GpioDriverTest(unittest.TestCase):
             self.drv.dispense_one(config.PILLS[0])
 
     def test_timed_move_from_calibration(self):
-        self.hw.save_calibration("pill1", 0.4)            # 90 deg -> 0.1 s
+        self.hw.save_calibration("pill1", 0.1)            # 360 deg -> 0.1 s
         t = time.monotonic()
         self.assertTrue(self.drv.dispense_one(config.PILLS[0]))
         self.assertAlmostEqual(time.monotonic() - t, 0.1, delta=0.05)

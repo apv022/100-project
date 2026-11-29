@@ -18,11 +18,11 @@ DRIVER = os.environ.get("PILL_DRIVER", "sim")
 # `name` is only a fallback label; the prescription name set in the app wins.
 PILLS = [
     {"id": "pill1", "name": "Container A", "color": "#ff6b6b", "capacity": 30,
-     "hw": {"motor_ia": 18, "motor_ib": 26, "degrees": 90}},   # LEFT  (BCM pins, see docs/hardware-guide.md)
+     "hw": {"motor_ia": 18, "motor_ib": 26, "degrees": 360}},   # LEFT  (BCM pins, see docs/hardware-guide.md)
     {"id": "pill2", "name": "Container B", "color": "#4dabf7", "capacity": 30,
-     "hw": {"motor_ia": 4, "motor_ib": 7, "degrees": 90}},     # CENTRE
+     "hw": {"motor_ia": 4, "motor_ib": 7, "degrees": 360}},     # CENTRE
     {"id": "pill3", "name": "Container C", "color": "#ffd43b", "capacity": 30,
-     "hw": {"motor_ia": 8, "motor_ib": 9, "degrees": 90}},     # RIGHT
+     "hw": {"motor_ia": 8, "motor_ib": 9, "degrees": 360}},     # RIGHT
 ]
 
 # ---- Hardware (BCM pin numbers; wiring in docs/hardware-guide.md) ----

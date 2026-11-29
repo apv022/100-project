@@ -133,7 +133,7 @@ The second command spins all three, one after another.
 
 ## Step 5: Calibrate the motors (how far = how long)
 
-**First, set the angle.** In `config.py`, each container has `"degrees": 90`. Set it to how far the disc must turn to drop exactly one pill: 360 ÷ number of pockets, or the angle from the fill spot to the drop hole for a one-pocket disc.
+**First, set the angle.** In `config.py`, each container has `"degrees": 90`. The default is **360** (one full turn per pill: the pocket passes the hole, drops the pill, and stops back at the start, away from the hole). Change it only if your disc needs something else.
 
 **Then, for each motor:**
 
@@ -148,10 +148,10 @@ python3 tools/hw_test.py calibrate left
 **Check:**
 
 ```bash
-python3 tools/hw_test.py step left -n 4
+python3 tools/hw_test.py step left -n 3
 ```
 
-With 90°, four moves should bring the line back to where it started.
+With 360°, each move should bring the line exactly back to where it started.
 - **Went too far:** `calibrate left --set <smaller number>`.
 - **Not far enough:** `calibrate left --set <bigger number>`.
 
