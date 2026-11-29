@@ -76,7 +76,7 @@ v5 uses HOME + INDEX per disc (6 switches) through an MCP23017. **If each disc h
 |--------|---------------------|--------|
 | LEFT index | GPIO10 / 19 | COM to GND, NO to pin (internal pull-up) |
 | CENTRE index | GPIO11 / 23 | same |
-| RIGHT index | GPIO15 / 10 | same (serial console must be off, see 2.6) |
+| RIGHT index | GPIO15 / 10 | same (serial console must be off, see 2.9) |
 
 That drops the MCP23017, 3 switches, 6 pull-ups and their brackets. Keep v5's MCP23017 design only if a disc has several pockets.
 
