@@ -73,18 +73,13 @@ Every day at the refill reminder time (default 18:00) the app checks each contai
 
 Times use the Pi's clock. Set the timezone with `sudo raspi-config` > Localisation.
 
-## Hardware hooks (not wired yet)
+## Hardware
 
-The app runs on a **simulated driver** (yellow SIM badge): dispensing waits a second and succeeds, and beeps and alarms are just logged. Everything hardware goes through one class in `app/hardware.py`. Fill in `GpioDriver`:
+Wiring, tests and decisions are in **`docs/hardware-guide.md`**. Short version:
 
-| Method | Called when | Return |
-|--------|-------------|--------|
-| `dispense_one(pill)` | one pill is needed from a container | `True` if a pill came out, `False` if a sensor saw nothing, or raise `DispenseError` |
-| `beep(pattern)` | `"dose"`, `"reminder"`, `"error"`, `"test"` | nothing |
-| `alarm_on()` / `alarm_off()` | dose not taken / taken or given up | nothing |
-| `cup_state()` | every few seconds while a dose waits | `"empty"` (counts as taken), `"full"`, or `None` if there is no sensor |
-
-Only `dispense_one` is required. The rest can stay as no-ops. Pins go in each container's `hw` dict in `config.py`. Then set `PILL_DRIVER=gpio` in `data/pill.env` and restart. Add any GPIO libraries to `requirements.txt` and run `./install.sh` again.
+- **Test parts:** `python3 tools/hw_test.py motors | calibrate | step | speaker | button | lcd | keypad | piezo`.
+- **Real mode:** after calibrating the motors, put `PILL_DRIVER=gpio` in `data/pill.env` and run `./install.sh`. Motors make timed moves (`degrees` per container in `config.py`), one at a time with a soft start. The speaker beeps and alarms, and the red button marks the oldest waiting dose as taken.
+- **Driver code:** `app/hardware.py` (`GpioDriver`). Not used by the app yet: LCD, keypad, piezo drop sensor, cup sensor.
 
 ## Config
 
@@ -121,6 +116,7 @@ Open http://127.0.0.1:5000. Run the tests with `venv/bin/python -m unittest`. Fo
 | `deploy/` | systemd unit template |
 | `docs/hardware-guide.md` | wiring, bench test and revisions to the v5 build manual |
 | `tools/motor_test.py` | spin one motor from the command line (`python3 tools/motor_test.py left`) |
+| `tools/hw_test.py` | test every hardware part and calibrate the motors |
 
 ## Troubleshooting
 

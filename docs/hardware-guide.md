@@ -4,6 +4,14 @@ This revises the *v5 visual assembly manual (27 Nov 2026)*. The v5 pin tables ar
 
 > Class prototype. Dummy pills only. Power off before moving any wire.
 
+## Team decisions (29 Nov)
+
+- **No index switches.** Each dispense turns the disc a fixed angle (`degrees` per container in `config.py`, default 90). The angle comes from timing: each motor's speed is calibrated once. Trade-off: no position feedback, so small errors add up over many cycles. If a disc drifts, re-align it by hand or re-run calibration.
+- **One power supply.** The Pi's micro-USB supply also powers both L9110S boards (Pi pin 2, 5 V to driver VCC). To keep the Pi from dipping, motors **never run at the same time** and each one **soft-starts** (ramps up over 0.25 s).
+- The motor buffer (AHCT244) is **not needed**: the L9110S switches fine from the Pi's 3.3 V at 5 V VCC (tested).
+
+Sections 2.1, 2.2, 2.4 and 2.8 below were written before these decisions; where they disagree, the decisions win.
+
 ---
 
 ## 1. Bench test now: spin one motor (Pi powered from a laptop)
@@ -119,11 +127,36 @@ Disable the serial console (`raspi-config` > Interface Options > Serial Port > l
 
 Motor pins are also stored in `config.py` (each container's `hw` dict) for the software driver.
 
-## 4. Order of work
+## 4. Test every component
 
-1. Bench test each motor (section 1). Decide whether the buffer is needed.
-2. Motor battery, switch and fuse. Repeat the motor test on battery power and check `vcgencmd get_throttled`.
-3. Index switches + one-pocket discs. Next software step: rotate until the switch triggers, with a timeout.
-4. Speaker.
-5. LCD, keypad, button.
-6. Piezo drop sensor (or IR fallback).
+Stop the app first so it doesn't hold the pins, then work down the list. Each test prints what you should see.
+
+```bash
+sudo systemctl stop pill-dispenser
+```
+
+| # | Command | Pass when |
+|---|---------|-----------|
+| 1 | `python3 tools/hw_test.py motors` | left, centre, right each turn, one after another |
+| 2 | `python3 tools/hw_test.py calibrate left` (then `centre`, `right`) | mark the disc, press Enter, count the turns, type the number |
+| 3 | `python3 tools/hw_test.py step left -n 4` | 4 x 90 deg = exactly one full turn back to the mark (adjust with `calibrate left --set <s/rev>`) |
+| 4 | `python3 tools/hw_test.py speaker` | five different beep patterns (speaker + on GPIO16, - on GND) |
+| 5 | `python3 tools/hw_test.py button` | each press prints once (button between GPIO14 and GND) |
+| 6 | `python3 tools/hw_test.py lcd` | "Pill dispenser" + "LCD OK" (adjust the contrast pot if blank) |
+| 7 | `python3 tools/hw_test.py keypad` | each key you press is printed (2/5/8/0 aren't wired) |
+| 8 | `python3 tools/hw_test.py piezo` | idle ~1.65 V; a dropped dummy pill prints HIT, motor-only running doesn't |
+
+For the button, disable the serial console first (section 2.9). For the piezo test, enable I2C (`sudo raspi-config` > Interface Options > I2C) and check `i2cdetect -y 1` shows `48`.
+
+## 5. Switch the app to real hardware
+
+After steps 1–5 pass:
+
+```bash
+echo "PILL_DRIVER=gpio" >> data/pill.env
+```
+```bash
+./install.sh
+```
+
+The installer restarts the app. The SIM badge disappears, and Dispense Now and scheduled doses now move the real motors. The speaker beeps at dose time and sounds the alarm if a dose isn't taken. The red button marks the oldest waiting dose as taken. LCD, keypad and piezo are tested by `hw_test.py` but **not used by the app yet**. To go back to simulation, delete that line from `data/pill.env` and restart the app.

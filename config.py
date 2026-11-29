@@ -18,12 +18,27 @@ DRIVER = os.environ.get("PILL_DRIVER", "sim")
 # `name` is only a fallback label; the prescription name set in the app wins.
 PILLS = [
     {"id": "pill1", "name": "Container A", "color": "#ff6b6b", "capacity": 30,
-     "hw": {"motor_ia": 18, "motor_ib": 26}},   # LEFT  (BCM pins, see docs/hardware-guide.md)
+     "hw": {"motor_ia": 18, "motor_ib": 26, "degrees": 90}},   # LEFT  (BCM pins, see docs/hardware-guide.md)
     {"id": "pill2", "name": "Container B", "color": "#4dabf7", "capacity": 30,
-     "hw": {"motor_ia": 4, "motor_ib": 7}},     # CENTRE
+     "hw": {"motor_ia": 4, "motor_ib": 7, "degrees": 90}},     # CENTRE
     {"id": "pill3", "name": "Container C", "color": "#ffd43b", "capacity": 30,
-     "hw": {"motor_ia": 8, "motor_ib": 9}},     # RIGHT
+     "hw": {"motor_ia": 8, "motor_ib": 9, "degrees": 90}},     # RIGHT
 ]
+
+# ---- Hardware (BCM pin numbers; wiring in docs/hardware-guide.md) ----
+# Each container's hw dict: motor_ia / motor_ib pins and "degrees" = how far the
+# disc turns per dispense (360 / number of pockets). Motor speed is measured
+# with `python3 tools/hw_test.py calibrate left` and saved in data/calibration.json.
+SPEAKER_PIN = 16          # passive piezo speaker (+) ; (-) to GND. None = no speaker
+SPEAKER_FREQ = 4000       # Hz (the speaker is loudest at its rated 4 kHz)
+BUTTON_PIN = 14           # red button to GND, internal pull-up. None = no button
+LCD_PINS = {"rs": 17, "e": 27, "d4": 22, "d5": 23, "d6": 24, "d7": 25}
+KEYPAD_ROWS = [5, 6, 13, 19]
+KEYPAD_COLS = [12, None, 20, 21]   # column 2 (keys 2 5 8 0) unwired: GPIO16 is the speaker
+KEYPAD_KEYS = ["123A", "456B", "789C", "*0#D"]
+ADS1015_ADDR = 0x48       # piezo drop sensor ADC on I2C bus 1
+MOTOR_SOFTSTART = 0.25    # seconds to ramp a motor up: easier on the Pi's 5 V supply
+MOTOR_MAX_SECONDS = 6     # safety cap on one dispense move
 
 LOW_STOCK_THRESHOLD = 5       # warn at or below this many pills
 SIM_DISPENSE_SECONDS = 1.0    # how long a simulated dispense takes

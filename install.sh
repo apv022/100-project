@@ -20,10 +20,18 @@ echo "==> Installing system packages"
 sudo apt-get update -qq
 sudo apt-get install -y -qq python3-venv python3-pip curl tesseract-ocr tesseract-ocr-eng \
   || fail "apt install failed. Check the internet connection and run ./install.sh again."
+# Hardware libraries (only needed for the real driver / tools/hw_test.py)
+for pkg in python3-gpiozero python3-lgpio python3-smbus2; do
+  sudo apt-get install -y -qq "$pkg" || echo "WARNING: could not install $pkg (hardware tests may not work)"
+done
 
 # 3. Python environment
 echo "==> Setting up Python environment"
-[ -x "$REPO/venv/bin/python" ] || python3 -m venv "$REPO/venv"
+# --system-site-packages: the app uses the Pi's apt GPIO libraries (gpiozero, lgpio).
+if ! grep -qs "include-system-site-packages = true" "$REPO/venv/pyvenv.cfg"; then
+  rm -rf "$REPO/venv"
+  python3 -m venv --system-site-packages "$REPO/venv"
+fi
 "$REPO/venv/bin/pip" install -q --upgrade pip
 "$REPO/venv/bin/pip" install -q -r "$REPO/requirements.txt" \
   || fail "pip install failed. Check the internet connection and run ./install.sh again."

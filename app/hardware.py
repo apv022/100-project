@@ -1,22 +1,110 @@
 """Hardware drivers. The app only talks to hardware through a Driver.
 
-To hook up real hardware, fill in GpioDriver (or add another driver class),
-put pins/settings in each container's `hw` dict and SPEAKER_HW in config.py,
-then set DRIVER = "gpio" (or PILL_DRIVER=gpio in the service environment).
-Every method except dispense_one may be left as a no-op: the app still works.
+  sim  - SimulatedDriver: no hardware, everything is logged (default)
+  gpio - GpioDriver: L9110S motors (timed moves), piezo speaker, red button
+
+Switch with PILL_DRIVER=gpio in data/pill.env after calibrating each motor
+with `python3 tools/hw_test.py calibrate left|centre|right`.
 """
+import json
 import logging
+import os
+import threading
 import time
 
 import config
 
 log = logging.getLogger("hardware")
 
+CAL_FILE = os.path.join(config.DATA_DIR, "calibration.json")
+
+# beep patterns: list of (on_seconds, off_seconds)
+PATTERNS = {
+    "dose": [(0.15, 0.1)] * 3,
+    "reminder": [(0.15, 0.1)] * 2,
+    "error": [(0.8, 0.1)],
+    "test": [(0.2, 0.15)] * 2,
+    "alarm": [(0.12, 0.08)] * 4 + [(0, 0.6)],
+}
+
 
 class DispenseError(Exception):
     """Raise this when the hardware fails (motor stall, jam, driver error...)."""
 
 
+# ------------------------------------------------------------ calibration
+def load_calibration():
+    try:
+        with open(CAL_FILE) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def save_calibration(pill_id, seconds_per_rev):
+    cal = load_calibration()
+    cal[pill_id] = {"seconds_per_rev": round(seconds_per_rev, 4)}
+    os.makedirs(config.DATA_DIR, exist_ok=True)
+    tmp = CAL_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cal, f, indent=2)
+    os.replace(tmp, CAL_FILE)
+
+
+def move_seconds(pill):
+    """How long to run this container's motor for one dispense."""
+    cal = load_calibration().get(pill["id"])
+    if not cal:
+        raise DispenseError(f"{pill['id']} motor not calibrated: run tools/hw_test.py calibrate")
+    secs = cal["seconds_per_rev"] * pill["hw"].get("degrees", 90) / 360
+    if not 0 < secs <= config.MOTOR_MAX_SECONDS:
+        raise DispenseError(f"{pill['id']}: move of {secs:.2f}s is outside the safety limit")
+    return secs
+
+
+# ------------------------------------------------------- low-level helpers
+def make_motor(pill):
+    from gpiozero import Motor
+    hw = pill["hw"]
+    return Motor(forward=hw["motor_ia"], backward=hw["motor_ib"], pwm=True)
+
+
+def run_motor(motor, seconds, reverse=False):
+    """Soft-start the motor, run for `seconds` in total, then always stop."""
+    go = motor.backward if reverse else motor.forward
+    start = time.monotonic()
+    try:
+        ramp = min(config.MOTOR_SOFTSTART, seconds)
+        steps = 5
+        for k in range(steps):
+            go(0.4 + 0.6 * (k + 1) / steps)
+            time.sleep(ramp / steps)
+        left = seconds - (time.monotonic() - start)
+        if left > 0:
+            time.sleep(left)
+    finally:
+        motor.stop()
+
+
+def make_speaker():
+    if config.SPEAKER_PIN is None:
+        return None
+    from gpiozero import PWMOutputDevice
+    return PWMOutputDevice(config.SPEAKER_PIN, frequency=config.SPEAKER_FREQ, initial_value=0)
+
+
+def play(speaker, pattern):
+    if speaker is None:
+        return
+    for on, off in PATTERNS.get(pattern, PATTERNS["test"]):
+        if on:
+            speaker.value = 0.5
+            time.sleep(on)
+        speaker.value = 0
+        time.sleep(off)
+
+
+# ------------------------------------------------------------------ drivers
 class Driver:
     name = "base"
 
@@ -30,20 +118,21 @@ class Driver:
 
     # --- speaker ----------------------------------------------------------
     def beep(self, pattern):
-        """Short sound. pattern: "dose" (pills ready), "reminder" (still not
-        taken), "error" (something failed), "test"."""
+        """Short sound: "dose", "reminder", "error", "test"."""
 
     def alarm_on(self):
-        """Start a continuous / repeating alarm until alarm_off()."""
+        """Start a repeating alarm until alarm_off()."""
 
     def alarm_off(self):
         """Stop the alarm."""
 
-    # --- cup sensor (optional) ---------------------------------------------
+    # --- sensors ----------------------------------------------------------
     def cup_state(self):
-        """Return "full" if pills are waiting in the cup, "empty" if the cup is
-        empty (so a pending dose counts as taken), or None if there is no sensor."""
+        """"empty" (dose counts as taken), "full", or None if there is no sensor."""
         return None
+
+    # Set by the app: called when the red button is pressed.
+    on_button = None
 
     def close(self):
         pass
@@ -75,25 +164,74 @@ class SimulatedDriver(Driver):
 
 
 class GpioDriver(Driver):
-    """Placeholder for the real hardware. Pins etc. come from pill["hw"]."""
+    """Real hardware: timed motor moves, piezo speaker, red button.
+
+    Motors run one at a time (the app's dispense lock) with a soft start, so
+    everything can share the Pi's own 5 V supply. There is no drop sensor in
+    the loop yet, so a completed move counts as one pill dispensed."""
     name = "gpio"
 
     def __init__(self):
-        # TODO: set up motor drivers, speaker/buzzer and sensors (e.g. gpiozero).
-        pass
+        self.motors = {p["id"]: make_motor(p) for p in config.PILLS}
+        self.speaker = make_speaker()
+        self._sound = threading.Lock()
+        self._alarm = threading.Event()
+        self._alarm_thread = None
+        self.button = None
+        if config.BUTTON_PIN is not None:
+            from gpiozero import Button
+            self.button = Button(config.BUTTON_PIN, pull_up=True, bounce_time=0.05)
+            self.button.when_pressed = self._pressed
+        log.info("GPIO driver ready: motors %s, speaker=%s, button=%s",
+                 list(self.motors), config.SPEAKER_PIN, config.BUTTON_PIN)
 
     def dispense_one(self, pill):
-        # TODO: run this container's motor until one pill drops, then stop.
-        raise DispenseError("GPIO driver not implemented yet")
+        secs = move_seconds(pill)
+        try:
+            run_motor(self.motors[pill["id"]], secs)
+        except Exception as exc:
+            raise DispenseError(f"motor error: {exc}") from exc
+        return True
 
+    # --- sound (never blocks the caller) -----------------------------------
     def beep(self, pattern):
-        log.info("TODO speaker beep: %s", pattern)
+        threading.Thread(target=self._play, args=(pattern,), daemon=True).start()
+
+    def _play(self, pattern):
+        with self._sound:
+            play(self.speaker, pattern)
 
     def alarm_on(self):
-        log.info("TODO speaker alarm on")
+        if self._alarm_thread and self._alarm_thread.is_alive():
+            return
+        self._alarm.set()
+        self._alarm_thread = threading.Thread(target=self._alarm_loop, daemon=True)
+        self._alarm_thread.start()
+
+    def _alarm_loop(self):
+        while self._alarm.is_set():
+            self._play("alarm")
 
     def alarm_off(self):
-        log.info("TODO speaker alarm off")
+        self._alarm.clear()
+
+    # --- button ----------------------------------------------------------
+    def _pressed(self):
+        log.info("red button pressed")
+        if self.on_button:
+            try:
+                self.on_button()
+            except Exception:
+                log.exception("button handler failed")
+
+    def close(self):
+        self.alarm_off()
+        for m in self.motors.values():
+            m.stop()
+            m.close()
+        for dev in (self.speaker, self.button):
+            if dev is not None:
+                dev.close()
 
 
 DRIVERS = {"sim": SimulatedDriver, "gpio": GpioDriver}

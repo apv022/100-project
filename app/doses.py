@@ -56,6 +56,12 @@ def resolve(dose_id, state, now=None):
     return d
 
 
+def take_oldest(now=None):
+    """Mark the oldest waiting dose as taken (the red button). Returns it or None."""
+    waiting = pending()
+    return resolve(waiting[-1]["id"], "taken", now) if waiting else None
+
+
 def alarm_active():
     return any(d["level"] >= 2 for d in pending())
 

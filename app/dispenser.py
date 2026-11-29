@@ -23,6 +23,7 @@ class Dispenser:
     def driver(self):
         if self._driver is None:
             self._driver = make_driver()
+            self._driver.on_button = _button_pressed
         return self._driver
 
     def dispense(self, pill_id, source="manual", wait=False):
@@ -62,6 +63,12 @@ class Dispenser:
         finally:
             self.active = None
             self._lock.release()
+
+
+def _button_pressed():
+    """Red button = "I took it" for the oldest dose waiting in the cup."""
+    from . import doses   # late import: doses imports this module
+    doses.take_oldest()
 
 
 def log_event(pill_id, source, status, **extra):
