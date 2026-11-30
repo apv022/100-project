@@ -56,19 +56,26 @@ class GpioDriverTest(unittest.TestCase):
             self.drv.dispense_one(config.PILLS[0])
 
     def test_timed_move_from_calibration(self):
-        self.hw.save_calibration("pill1", 0.1)            # 360 deg -> 0.1 s
+        self.hw.save_motor_cal("pill1", 0.1)            # 360 deg -> 0.1 s
         t = time.monotonic()
         self.assertTrue(self.drv.dispense_one(config.PILLS[0]))
         self.assertAlmostEqual(time.monotonic() - t, 0.1, delta=0.05)
         self.assertFalse(self.drv.motors["pill1"].is_active)   # always stopped afterwards
 
+    def test_per_motor_degrees(self):
+        self.hw.save_motor_cal("pill1", 0.4, degrees=90)  # 90 deg -> 0.1 s
+        self.assertAlmostEqual(self.hw.move_seconds(config.PILLS[0]), 0.1)
+        self.hw.save_motor_cal("pill1", seconds_per_rev=0.8)   # keeps degrees
+        self.assertAlmostEqual(self.hw.move_seconds(config.PILLS[0]), 0.2)
+        self.assertEqual(self.hw.motor_cal(config.PILLS[1])["degrees"], 360)   # config default
+
     def test_safety_cap(self):
-        self.hw.save_calibration("pill1", 1000)
+        self.hw.save_motor_cal("pill1", 1000)
         with self.assertRaises(self.hw.DispenseError):
             self.drv.dispense_one(config.PILLS[0])
 
     def _with_piezo(self, piezo, bump_during_move):
-        self.hw.save_calibration("pill1", 0.4)
+        self.hw.save_motor_cal("pill1", 0.4)
         self.drv.piezo, self.drv.threshold = piezo, 0.3
         real_run = self.hw.run_motor
 

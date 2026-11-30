@@ -26,9 +26,10 @@ PILLS = [
 ]
 
 # ---- Hardware (BCM pin numbers; wiring in docs/hardware-guide.md) ----
-# Each container's hw dict: motor_ia / motor_ib pins and "degrees" = how far the
-# disc turns per dispense (360 / number of pockets). Motor speed is measured
-# with `python3 tools/hw_test.py calibrate left` and saved in data/calibration.json.
+# Each container's hw dict: motor_ia / motor_ib pins and the DEFAULT "degrees"
+# per dispense. Each motor's own angle and speed are calibrated with
+# `python3 tools/hw_test.py calibrate|tune <motor|all>` and saved in
+# data/calibration.json, which overrides the default here.
 ADS1015_ADDR = 0x48       # piezo drop sensor ADC (I2C bus 1)
 DROP_SENSOR = True        # use the piezo to confirm each pill (needs `hw_test.py piezo-calibrate`)
 DROP_WAIT = 1.0           # seconds to keep listening after the motor stops (pill falling)

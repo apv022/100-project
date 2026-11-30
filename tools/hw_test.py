@@ -6,8 +6,11 @@ Stop the app first (it may own the pins):  sudo systemctl stop pill-dispenser
 
   python3 tools/hw_test.py motor left          spin one motor (left / centre / right); -r reverses
   python3 tools/hw_test.py motors              spin all three, one after another
-  python3 tools/hw_test.py calibrate left      time how fast a disc turns (saves it)
-  python3 tools/hw_test.py step left -n 4      do real dispense moves (uses calibration)
+  python3 tools/hw_test.py show                every motor's angle + speed
+  python3 tools/hw_test.py calibrate left      measure how fast a disc turns (or: all)
+  python3 tools/hw_test.py calibrate left --set 1.33 --degrees 360   set them directly
+  python3 tools/hw_test.py tune left           move, say short/far, repeat until it lands (or: all)
+  python3 tools/hw_test.py step all -n 3       real dispense moves to check
   python3 tools/hw_test.py piezo               live view of the drop sensor; tap it / drop pills
   python3 tools/hw_test.py piezo-calibrate     learn motor shake vs pill drops (saves a threshold)
   python3 tools/hw_test.py dispense left       one full real dispense with the drop check
@@ -73,49 +76,117 @@ def t_motors(args):
     print("Each motor should have turned in turn.")
 
 
-def t_calibrate(args):
-    from app.hardware import make_motor, run_motor, save_calibration
-    p = pill_for(args.motor)
-    if args.set:
-        save_calibration(p["id"], args.set)
-        print(f"Saved: {args.motor} = {args.set:g} s per turn.")
-        return
-    print(f"Calibrating {args.motor}. Put a marker line on the disc edge and remember where it points.")
-    input(f"Press Enter to run the motor for {args.seconds:g} seconds... ")
-    m = make_motor(p)
-    try:
-        run_motor(m, args.seconds)
-    finally:
-        m.close()
-    revs = float(input("How many full turns did it make? (e.g. 2.5): ").strip())
-    if revs <= 0:
-        sys.exit("Must be more than 0.")
-    spr = args.seconds / revs
-    save_calibration(p["id"], spr)
-    deg = p["hw"].get("degrees", 90)
-    print(f"Saved: {spr:.3f} s per turn. One dispense ({deg} deg) = {spr * deg / 360:.3f} s.")
-    print(f"Check it:  python3 tools/hw_test.py step {args.motor} -n {round(360 / deg)}")
+def motors_for(name):
+    """"all" -> left, centre, right; otherwise just that motor."""
+    if name.lower() == "all":
+        return ["left", "centre", "right"]
+    pill_for(name)
+    return [name.lower()]
 
 
-def t_step(args):
+def one_move(name):
+    """Do one real dispense move with the saved calibration. Returns seconds, or exits if not calibrated."""
     from app.hardware import DispenseError, make_motor, move_seconds, run_motor
-    p = pill_for(args.motor)
+    p = pill_for(name)
     try:
         secs = move_seconds(p)
     except DispenseError as e:
         sys.exit(str(e))
-    deg = p["hw"].get("degrees", 90)
     m = make_motor(p)
     try:
-        for k in range(args.n):
-            print(f"move {k + 1}/{args.n}: {deg} deg ({secs:.3f} s)")
-            run_motor(m, secs)
-            time.sleep(1.0)
+        run_motor(m, secs)
     finally:
         m.close()
-    print(f"The disc should have turned {deg * args.n} deg in total.")
-    print("Went too far?  calibrate", args.motor, "--set <SMALLER number>")
-    print("Not far enough? calibrate", args.motor, "--set <BIGGER number>   (current value: data/calibration.json)")
+    return secs
+
+
+def describe(name):
+    from app.hardware import motor_cal
+    c = motor_cal(pill_for(name))
+    spr = c["seconds_per_rev"]
+    move = f"{spr * c['degrees'] / 360:.3f} s per move" if spr else "NOT CALIBRATED"
+    speed = f"{spr:.3f} s per turn" if spr else "speed unknown"
+    return f"{name:6s}: {c['degrees']:g} deg per move, {speed}, {move}"
+
+
+def t_show(args):
+    for name in ("left", "centre", "right"):
+        print(describe(name))
+    print("Saved in data/calibration.json.")
+
+
+def t_calibrate(args):
+    """Set angle and/or speed directly, or measure the speed with a timed run."""
+    from app.hardware import make_motor, run_motor, save_motor_cal
+    for name in motors_for(args.motor):
+        p = pill_for(name)
+        if args.degrees is not None or args.set is not None:
+            if args.degrees is not None and not 1 <= args.degrees <= 1080:
+                sys.exit("--degrees must be between 1 and 1080")
+            if args.set is not None and not 0.05 <= args.set <= 30:
+                sys.exit("--set must be between 0.05 and 30 seconds per turn")
+            save_motor_cal(p["id"], seconds_per_rev=args.set, degrees=args.degrees)
+            print("Saved:", describe(name))
+            continue
+        print(f"\n== {name.upper()} ==  Draw a line on the disc edge and note where it points.")
+        input(f"Press Enter to run the {name} motor for {args.seconds:g} seconds... ")
+        m = make_motor(p)
+        try:
+            run_motor(m, args.seconds)
+        finally:
+            m.close()
+        revs = float(input("How many turns did it make? (e.g. 1.5): ").strip())
+        if revs <= 0:
+            sys.exit("Must be more than 0.")
+        save_motor_cal(p["id"], seconds_per_rev=args.seconds / revs)
+        print("Saved:", describe(name))
+    print("\nFine-tune so each move lands exactly:  python3 tools/hw_test.py tune", args.motor)
+
+
+def t_tune(args):
+    """Do one move, ask how it landed, nudge the speed, repeat until it's right."""
+    from app.hardware import motor_cal, save_motor_cal
+    for name in motors_for(args.motor):
+        p = pill_for(name)
+        nudge = args.nudge / 100
+        last = None
+        print(f"\n== {name.upper()} ==  Mark where the disc is now. Each round does one move "
+              f"({motor_cal(p)['degrees']:g} deg).")
+        while True:
+            input("Press Enter to move... ")
+            one_move(name)
+            ans = input("Where did it stop?  [Enter] = perfect   s = short of the mark   "
+                        "f = too far   q = quit: ").strip().lower()
+            if ans in ("", "q"):
+                break
+            if ans not in ("s", "f"):
+                print("Type s, f, q or just Enter.")
+                continue
+            if last and ans != last:
+                nudge /= 2               # overshot the right value: smaller steps now
+            last = ans
+            spr = motor_cal(p)["seconds_per_rev"]
+            spr *= (1 + nudge) if ans == "s" else (1 - nudge)
+            save_motor_cal(p["id"], seconds_per_rev=spr)
+            print(f"  -> {'longer' if ans == 's' else 'shorter'} by {nudge * 100:.1f}%. "
+                  f"Put the disc back on the mark (by hand is fine), then go again.")
+        print("Saved:", describe(name))
+
+
+def t_step(args):
+    for name in motors_for(args.motor):
+        print(f"\n{describe(name)}")
+        for k in range(args.n):
+            secs = one_move(name)
+            print(f"  move {k + 1}/{args.n} done ({secs:.3f} s)")
+            time.sleep(1.0)
+        from app.hardware import motor_cal
+        deg = motor_cal(pill_for(name))["degrees"]
+        if deg % 360 == 0:
+            print(f"  The {name} disc should land back on its mark after every move.")
+        else:
+            print(f"  The {name} disc should have turned {deg * args.n:g} deg in total.")
+    print("Off? Run:  python3 tools/hw_test.py tune <motor>")
 
 
 # ----------------------------------------------------------------- piezo
@@ -301,13 +372,18 @@ def main(argv=None):
     s = sub.add_parser("motors")
     s.add_argument("-s", "--seconds", type=float, default=1.0)
     s.add_argument("-r", "--reverse", action="store_true")
-    s = sub.add_parser("calibrate")
-    s.add_argument("motor")
-    s.add_argument("-s", "--seconds", type=float, default=3.0, help="test run length (default 3)")
-    s.add_argument("--set", type=float, help="skip the test and save this many seconds per turn")
-    s = sub.add_parser("step")
-    s.add_argument("motor")
-    s.add_argument("-n", type=int, default=4, help="number of moves (default 4)")
+    s = sub.add_parser("calibrate", help="measure or set a motor's speed and angle")
+    s.add_argument("motor", help="left, centre, right or all")
+    s.add_argument("-s", "--seconds", type=float, default=2.0, help="test run length (default 2)")
+    s.add_argument("--set", type=float, help="save this many seconds per full turn (skip the test run)")
+    s.add_argument("--degrees", type=float, help="save how far one dispense turns the disc (default 360)")
+    s = sub.add_parser("tune", help="fine-tune a motor until each move lands on the mark")
+    s.add_argument("motor", help="left, centre, right or all")
+    s.add_argument("--nudge", type=float, default=5.0, help="first correction size in %% (default 5)")
+    s = sub.add_parser("step", help="do real dispense moves")
+    s.add_argument("motor", help="left, centre, right or all")
+    s.add_argument("-n", type=int, default=3, help="number of moves (default 3)")
+    sub.add_parser("show", help="print every motor's calibration")
     s = sub.add_parser("piezo")
     s.add_argument("-s", "--seconds", type=float, default=30.0)
     s.add_argument("-t", "--threshold", type=float, default=0.1)
@@ -319,9 +395,10 @@ def main(argv=None):
     for name, default in (("button", 20.0), ("lcd", 10.0)):
         sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)
     args = ap.parse_args(argv)
-    if args.test not in ("piezo",):
+    if args.test not in ("piezo", "show"):
         need_gpiozero()
     {"motor": t_motor, "motors": t_motors, "calibrate": t_calibrate, "step": t_step,
+     "tune": t_tune, "show": t_show,
      "piezo": t_piezo, "piezo-calibrate": t_piezo_calibrate, "dispense": t_dispense,
      "speaker": t_speaker, "button": t_button, "lcd": t_lcd}[args.test](args)
 

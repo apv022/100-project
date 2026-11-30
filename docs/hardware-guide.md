@@ -131,31 +131,81 @@ The second command spins all three, one after another.
 
 ---
 
-## Step 5: Calibrate the motors (how far = how long)
+## Step 5: Calibrate every motor (angle + time)
 
-**First, set the angle.** In `config.py`, each container has `"degrees": 360`. That is **360** (one full turn per pill: the pocket passes the hole, drops the pill, and stops back at the start, away from the hole). Change it only if your disc needs something else.
+The motors have no position sensor, so each dispense is a **timed** move: run for X seconds and the disc turns Y degrees. Every motor runs at a slightly different speed, so **each one gets its own two numbers**:
 
-**Then, for each motor:**
+| Setting | Meaning | Default |
+|---------|---------|---------|
+| **degrees** | how far one dispense turns the disc | **360** = one full turn: the pocket passes the hole, drops the pill and stops back at the start, away from the hole |
+| **seconds per turn** | how long that motor takes for one full turn | none: must be measured |
+
+Both are saved per motor in `data/calibration.json`. You never need to edit `config.py` for this. Use `left`, `centre`, `right`, or `all` for all three in a row.
+
+**Do this with the compartments empty.** Stop the app first: `sudo systemctl stop pill-dispenser`.
+
+### 5a. See where you are
 
 ```bash
-python3 tools/hw_test.py calibrate left
+python3 tools/hw_test.py show
 ```
 
-1. Draw a line on the disc edge with a marker.
-2. Press Enter. The motor runs for 3 s.
-3. Count the full turns, including fractions (e.g. `2.5`), and type the number.
+This prints each motor's angle, speed and move time. A new motor shows "NOT CALIBRATED".
 
-**Check:**
+### 5b. Rough speed (one quick run per motor)
 
 ```bash
-python3 tools/hw_test.py step left -n 3
+python3 tools/hw_test.py calibrate all
 ```
 
-With 360°, each move should bring the line exactly back to where it started.
-- **Went too far:** `calibrate left --set <smaller number>`.
-- **Not far enough:** `calibrate left --set <bigger number>`.
+For each motor:
+1. Draw a line on the disc edge with a marker and note where it points.
+2. Press Enter. The motor runs for 2 seconds.
+3. Type how many turns it made, fractions included (e.g. `1.5`).
 
-The current value is in `data/calibration.json`. Repeat for `centre` and `right`.
+**Shortcut** if you already know the speed. Example: 1.5 turns in 2 s = 2 ÷ 1.5 = 1.333 s per turn.
+
+```bash
+python3 tools/hw_test.py calibrate left --set 1.333
+```
+
+### 5c. Fine-tune each motor until it lands on the mark
+
+```bash
+python3 tools/hw_test.py tune all
+```
+
+For each motor it does one dispense move, then asks where it stopped:
+
+| You type | Meaning | It then |
+|----------|---------|---------|
+| `s` | stopped **short** of the mark | runs a bit longer next time |
+| `f` | went **too far** | runs a bit shorter next time |
+| just **Enter** | landed on the mark | saves and moves on to the next motor |
+
+Put the disc back on the mark by hand between rounds. Corrections start at 5% and halve every time you switch between `s` and `f`, so it closes in quickly. Every round is saved as you go.
+
+### 5d. Check it holds over several moves
+
+```bash
+python3 tools/hw_test.py step all -n 3
+```
+
+Each disc should land back on its mark after every move. If one drifts, run `tune` on that motor again.
+
+### Changing the angle (only if your disc isn't one-turn-per-pill)
+
+```bash
+python3 tools/hw_test.py calibrate centre --degrees 180
+```
+
+That one is for half a turn per pill. Then run `tune centre` again.
+
+### When to recalibrate
+
+- after taking a disc or motor off and back on
+- if moves start stopping short (motors slow down as parts wear or wiring changes)
+- when someone reports it stopping over the hole
 
 ---
 

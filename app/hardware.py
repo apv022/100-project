@@ -42,10 +42,7 @@ def load_calibration():
         return {}
 
 
-def save_calibration(key, value):
-    """key: a container id (value = seconds per revolution) or "piezo" (value = dict)."""
-    cal = load_calibration()
-    cal[key] = value if isinstance(value, dict) else {"seconds_per_rev": round(value, 4)}
+def _write_calibration(cal):
     os.makedirs(config.DATA_DIR, exist_ok=True)
     tmp = CAL_FILE + ".tmp"
     with open(tmp, "w") as f:
@@ -53,14 +50,42 @@ def save_calibration(key, value):
     os.replace(tmp, CAL_FILE)
 
 
+def save_calibration(key, value):
+    """Save a whole calibration entry, e.g. key "piezo" with a dict."""
+    cal = load_calibration()
+    cal[key] = value
+    _write_calibration(cal)
+
+
+def save_motor_cal(pill_id, seconds_per_rev=None, degrees=None):
+    """Update one motor's speed (seconds per full turn) and/or its move angle."""
+    cal = load_calibration()
+    entry = cal.get(pill_id, {})
+    if seconds_per_rev is not None:
+        entry["seconds_per_rev"] = round(float(seconds_per_rev), 4)
+    if degrees is not None:
+        entry["degrees"] = round(float(degrees), 1)
+    cal[pill_id] = entry
+    _write_calibration(cal)
+    return entry
+
+
+def motor_cal(pill):
+    """This motor's {"seconds_per_rev": float|None, "degrees": float} (calibration file wins over config.py)."""
+    entry = load_calibration().get(pill["id"], {})
+    return {"seconds_per_rev": entry.get("seconds_per_rev"),
+            "degrees": entry.get("degrees", pill["hw"].get("degrees", 360))}
+
+
 def move_seconds(pill):
     """How long to run this container's motor for one dispense."""
-    cal = load_calibration().get(pill["id"])
-    if not cal:
+    c = motor_cal(pill)
+    if not c["seconds_per_rev"]:
         raise DispenseError(f"{pill['id']} motor not calibrated: run tools/hw_test.py calibrate")
-    secs = cal["seconds_per_rev"] * pill["hw"].get("degrees", 90) / 360
+    secs = c["seconds_per_rev"] * c["degrees"] / 360
     if not 0 < secs <= config.MOTOR_MAX_SECONDS:
-        raise DispenseError(f"{pill['id']}: move of {secs:.2f}s is outside the safety limit")
+        raise DispenseError(f"{pill['id']}: move of {secs:.2f}s is outside the safety limit "
+                            f"({config.MOTOR_MAX_SECONDS}s, MOTOR_MAX_SECONDS in config.py)")
     return secs
 
 
