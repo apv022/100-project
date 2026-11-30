@@ -56,7 +56,7 @@ sudo systemctl stop pill-dispenser
 | Pi **physical 2** (5 V) | breadboard **+ rail** (red line). Tape it "5V" |
 | Pi **physical 6** (GND) | breadboard **− rail** (blue line). Tape it "GND" |
 
-Label the two L9110S boards **DUAL** (drives LEFT and CENTRE) and **SINGLE** (drives RIGHT). They're identical; the label is just so you can tell them apart.
+Label the two L9110S boards **DUAL** (drives LEFT on channel A and CENTRE on channel B) and **SINGLE** (drives RIGHT on channel B). They're identical; the label is just so you can tell them apart.
 
 | Wire from | To |
 |-----------|----|
@@ -101,14 +101,16 @@ python3 tools/hw_test.py motor centre
 
 ---
 
-## Step 4: RIGHT motor (SINGLE board, channel A)
+## Step 4: RIGHT motor (SINGLE board, channel B)
 
 | Wire from | To |
 |-----------|----|
-| Pi **physical 24** (GPIO8) | SINGLE **A-IA** |
-| Pi **physical 21** (GPIO9) | SINGLE **A-IB** |
-| RIGHT motor wires | SINGLE **Motor A** green block |
-| SINGLE **B-IA** and **B-IB** | GND rail (unused channel, kept off) |
+| Pi **physical 24** (GPIO8) | SINGLE **B-IA** |
+| Pi **physical 21** (GPIO9) | SINGLE **B-IB** |
+| RIGHT motor wires | SINGLE **Motor B** green block |
+| SINGLE **A-IA** and **A-IB** | GND rail (unused channel, kept off) |
+
+The code doesn't care which channel is used, only which Pi pins. If you ever move the motor to channel A, move the two Pi wires to A-IA/A-IB **and** the motor to the Motor A block.
 
 ```bash
 python3 tools/hw_test.py motor right
@@ -377,7 +379,7 @@ Open the app on your phone. The yellow **SIM** badge is gone, and *Dispense Now*
 | Motor boards GND | 6 | – |
 | LEFT motor IA / IB | 12 / 37 | 18 / 26 |
 | CENTRE motor IA / IB | 7 / 26 | 4 / 7 |
-| RIGHT motor IA / IB | 24 / 21 | 8 / 9 |
+| RIGHT motor IA / IB (SINGLE board, channel B) | 24 / 21 | 8 / 9 |
 | Sensor board 3.3 V | 1 | – |
 | Sensor board GND | 9 | – |
 | ADS1015 SDA / SCL | 3 / 5 | 2 / 3 |

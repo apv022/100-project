@@ -22,7 +22,7 @@ PILLS = [
     {"id": "pill2", "name": "Container B", "color": "#4dabf7", "capacity": 30,
      "hw": {"motor_ia": 4, "motor_ib": 7, "degrees": 360}},     # CENTRE
     {"id": "pill3", "name": "Container C", "color": "#ffd43b", "capacity": 30,
-     "hw": {"motor_ia": 8, "motor_ib": 9, "degrees": 360}},     # RIGHT
+     "hw": {"motor_ia": 8, "motor_ib": 9, "degrees": 360}},     # RIGHT (SINGLE board, channel B)
 ]
 
 # ---- Hardware (BCM pin numbers; wiring in docs/hardware-guide.md) ----
