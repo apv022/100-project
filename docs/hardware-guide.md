@@ -11,7 +11,7 @@ Wire one step, run its test, and only move on when it passes. Each test only nee
 
 **How to read pin numbers:** the Pi header has two numbering systems. **Physical pin** = position on the header (1–40). **GPIO** = the name the code uses. The tables give both. To see your board's layout, run `pinout` on the Pi.
 
-Hold the Pi with the header along the top and the USB ports on the right:
+Full pin chart: [pi3-pinout.webp](pi3-pinout.webp). It is drawn with the board turned sideways, so pin 1 is bottom-right. Or hold the Pi with the header along the top and the USB ports on the right:
 
 ```
  top row (edge):     2  4  6  8 10 12 14 ... 38 40
