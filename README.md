@@ -66,7 +66,7 @@ Times use the Pi's clock. Set the timezone with `sudo raspi-config` > Localisati
 
 ## Hardware
 
-Build: 3 x N20 motors on 2 x L9110S boards + a piezo film drop sensor (MCP6002 + ADS1015), all powered by the Pi. **Step-by-step wiring, with a test after each step: `docs/hardware-guide.md`.**
+Build: 3 x N20 motors on 2 x L9110S boards + a piezo film sensor wired straight to GPIO5 with two resistors on the breadboard, all powered by the Pi. (An amplifier version, MCP6002 + ADS1015, is in the guide's appendix.) **Step-by-step wiring, with a test after each step: `docs/hardware-guide.md`.**
 
 - **Tests:** `python3 tools/hw_test.py motor left | motors | show | calibrate | tune | step | piezo | piezo-calibrate | dispense | pickup-calibrate | pickup`. Use `all` with calibrate, tune and step to do all three motors.
 - **Real mode:** `PILL_DRIVER=gpio` in `data/pill.env`, then `./install.sh`. Motors make timed moves (each motor's angle and speed are calibrated separately and saved in `data/calibration.json`), one at a time with a soft start. The piezo confirms each pill; if no drop is heard, the app reports "Nothing came out" and doesn't count it. While a dose waits, the piezo also listens for the cup being **picked up**: that marks the dose taken. No pickup = the usual reminder, alarm and *not taken* alerts.
@@ -96,7 +96,7 @@ Open http://127.0.0.1:5000. Run the tests with `venv/bin/python -m unittest`. Fo
 | `app/app.py` | Flask routes and JSON API |
 | `app/dispenser.py` | dispense routine: stock check, driver call, history |
 | `app/hardware.py` | hardware drivers: simulated, and the real one (motors, drop check) |
-| `app/piezo.py` | piezo drop sensor (ADS1015 over I2C) |
+| `app/piezo.py` | piezo sensor (GPIO pin, or ADS1015 over I2C): pill drops and cup pickups |
 | `app/prescriptions.py` | prescriptions, pill counts, days of supply, refill reminders |
 | `app/doses.py` | doses waiting to be taken: reminder, alarm, not taken |
 | `app/notify.py` | in-app notifications |

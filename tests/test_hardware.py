@@ -103,6 +103,7 @@ class GpioDriverTest(unittest.TestCase):
         from app.piezo import PickupWatcher
         config.PICKUP_SETTLE, config.PICKUP_WINDOW, config.PICKUP_MIN_HITS = 0.1, 0.5, 3
         pz = FakePiezo(bump=0.5)
+        self.drv.pickup.close()
         self.drv.pickup = PickupWatcher(pz, 0.2)
         self.hw.save_motor_cal("pill1", 0.4)
         self.assertTrue(self.drv.cup_sensor)
@@ -135,6 +136,45 @@ class GpioDriverTest(unittest.TestCase):
         time.sleep(0.3)
         pz.bumping = False
         self.assertIsNone(self.drv.cup_state())
+
+    def _knock(self, pulses):
+        pin = Device.pin_factory.pin(config.PIEZO_PIN)
+        for _ in range(pulses):
+            pin.drive_high()
+            pin.drive_low()
+        time.sleep(0.05)
+
+    def test_gpio_piezo_counts_pulses_for_drop_check(self):
+        self.assertIsNotNone(self.drv.pickup)              # gpio wiring: pickup needs no calibration
+        self.assertIsNone(self.drv.piezo)                  # drop check needs piezo-calibrate first
+        self.drv.close()
+        self.hw.save_calibration("piezo", {"min_pulses": 3})
+        self.hw.save_motor_cal("pill1", 0.2)
+        self.drv = self.hw.GpioDriver()
+        self.assertEqual(self.drv.min_pulses, 3)
+        real_run = self.hw.run_motor
+        for pulses, expect in ((5, True), (1, False)):
+            self.hw.run_motor = lambda m, secs, reverse=False, n=pulses: (real_run(m, secs), self._knock(n))
+            try:
+                self.assertEqual(self.drv.dispense_one(config.PILLS[0]), expect)
+            finally:
+                self.hw.run_motor = real_run
+
+    def test_gpio_piezo_pickup(self):
+        from app.piezo import DigitalPiezo
+        config.PICKUP_SETTLE, config.PICKUP_WINDOW, config.PICKUP_MIN_HITS = 0.0, 0.5, 3
+        pz = self.drv._pz
+        self.assertIsInstance(pz, DigitalPiezo)
+        self.drv.watch_cup(True)
+        time.sleep(0.1)
+        self._knock(4)                                     # one knock: rings, but in one go
+        time.sleep(0.2)
+        self.assertIsNone(self.drv.cup_state())
+        for _ in range(6):                                 # cup lifted: knocks spread over time
+            self._knock(2)
+            time.sleep(0.03)
+        time.sleep(0.1)
+        self.assertEqual(self.drv.cup_state(), "empty")
 
     def test_button_calls_handler(self):
         hits = []

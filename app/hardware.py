@@ -212,24 +212,34 @@ class GpioDriver(Driver):
         self.threshold = None
         self.pickup = None       # set = the cup being picked up counts as taken
         self._pz = None
+        self.min_pulses = None   # gpio-wired piezo: pulses that mean "a pill dropped"
         cal = load_calibration()
+        digital = config.PIEZO_INPUT != "ads1015"
         drop = cal.get("piezo") if config.DROP_SENSOR else None
+        if drop and ("min_pulses" in drop) != digital:
+            drop = None              # calibrated for the other wiring
         lift = cal.get("pickup") if config.PICKUP_SENSOR else None
+        if config.PICKUP_SENSOR and digital:
+            lift = {"threshold": None}   # the pin's logic level is the threshold: nothing to calibrate
         if config.DROP_SENSOR and not drop:
             log.warning("drop sensor not calibrated (tools/hw_test.py piezo-calibrate): pills are not confirmed")
         if config.PICKUP_SENSOR and not lift:
             log.warning("pickup not calibrated (tools/hw_test.py pickup-calibrate): doses need the I took it button")
         if drop or lift:
-            from .piezo import Piezo, PiezoError, PickupWatcher
+            from .piezo import PiezoError, PickupWatcher, open_sensor
             try:
-                self._pz = Piezo()
+                self._pz = open_sensor()
             except PiezoError as e:
                 log.error("piezo sensor unavailable, no drop or pickup checks: %s", e)
             else:
                 if drop:
-                    self.piezo, self.threshold = self._pz, drop["threshold"]
+                    self.piezo = self._pz
+                    if digital:
+                        self.min_pulses = drop["min_pulses"]
+                    else:
+                        self.threshold = drop["threshold"]
                 if lift:
-                    self.pickup = PickupWatcher(self._pz, lift["threshold"])
+                    self.pickup = PickupWatcher(self._pz, lift["threshold"] or self._pz.THRESHOLD)
         self.speaker = make_speaker()
         self._sound = threading.Lock()
         self._alarm = threading.Event()
@@ -253,6 +263,8 @@ class GpioDriver(Driver):
 
     def _dispense_one(self, pill):
         secs = move_seconds(pill)
+        if self.piezo is not None and self.min_pulses is not None:
+            return self._dispense_counting(pill, secs)
         rec = None
         if self.piezo:
             from .piezo import Recorder
@@ -274,6 +286,18 @@ class GpioDriver(Driver):
             raise DispenseError(f"{exc}. A pill may have dropped: check the cup.") from exc
         log.info("%s drop check: peak %.3f V (threshold %.3f)", pill["id"], top, self.threshold)
         return top >= self.threshold
+
+    def _dispense_counting(self, pill, secs):
+        """gpio-wired piezo: count pulses while the motor turns and the pill falls."""
+        start = self.piezo.pulses()
+        try:
+            run_motor(self.motors[pill["id"]], secs)
+        except Exception as exc:
+            raise DispenseError(f"motor error: {exc}") from exc
+        time.sleep(config.DROP_WAIT)         # pill is still falling
+        n = self.piezo.pulses() - start
+        log.info("%s drop check: %d pulses (need %d)", pill["id"], n, self.min_pulses)
+        return n >= self.min_pulses
 
     # --- cup pickup ---------------------------------------------------------
     @property

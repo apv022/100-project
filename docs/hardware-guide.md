@@ -1,6 +1,6 @@
-# Wiring tutorial: 3 motors + piezo drop sensor
+# Wiring tutorial: 3 motors + piezo sensor
 
-The build is: **Raspberry Pi 3B+**, **2 x L9110S** motor boards, **3 x N20 motors**, and a **piezo film** under the pill bowl that "hears" each pill land. Everything is powered from the Pi's one micro-USB supply. The phone app does the rest: schedule, prescriptions, label scanning and in-app alerts.
+The build is: **Raspberry Pi 3B+**, **2 x L9110S** motor boards, **3 x N20 motors**, and a **piezo film** under the pill bowl that "hears" each pill land and the cup being picked up. The film needs only two resistors on the breadboard. Everything is powered from the Pi's one micro-USB supply. The phone app does the rest: schedule, prescriptions, label scanning and in-app alerts.
 
 Wire one step, run its test, and only move on when it passes. Each test only needs the parts wired so far.
 
@@ -32,7 +32,7 @@ git pull
 ```
 
 Then `sudo raspi-config`:
-- **Interface Options > I2C > Yes**: the drop sensor needs it.
+- **Interface Options > I2C > Yes**: only needed for the amplifier version of the sensor (appendix).
 - **Interface Options > SPI > No**: SPI shares pins with the motors.
 
 Then:
@@ -211,104 +211,54 @@ That one is for half a turn per pill. Then run `tune centre` again.
 
 ---
 
-## Step 6: Build the sensor board (piezo amplifier)
+## Step 6: Wire the piezo film (breadboard only)
 
-Use a **separate breadboard**, or the far end of the big one, with **its own rails**. This board runs on **3.3 V**, never 5 V.
+The film goes straight to a Pi pin. No chip, no extra board: **2 resistors and 3 wires**.
 
-Parts: **MCP6002** chip (8 legs), **ADS1015** board, resistors **3 x 10 kΩ, 2 x 100 kΩ, 1 x 1 MΩ, 1 x 1 kΩ**, **2 x 1N4148** diodes, **2 x 100 nF** caps, **1 x 1 µF** cap.
+Parts: the **piezo film**, **1 x 1 MΩ** (brown-black-green), **1 x 100 kΩ** (brown-black-yellow). Optional: **2 x 1N4148** diodes.
 
-### 6a. Power
+Pick one empty breadboard column and tape-label it **P**.
 
-| Wire from | To |
-|-----------|----|
-| Pi **physical 1** (3.3 V) | sensor board **+ rail**. Tape it "3V3" |
-| Pi **physical 9** (GND) | sensor board **− rail**. Tape it "GND" |
+| Part | From | To |
+|------|------|----|
+| piezo film, lead 1 | **P** | |
+| piezo film, lead 2 | Pi **physical 30** (GND) | |
+| 1 MΩ | **P** | Pi **physical 30** (GND) |
+| 100 kΩ | **P** | Pi **physical 29** (GPIO5) |
 
-Push the **MCP6002** across the breadboard's centre gap, notch/dot facing left. Looking from above, pins go **1-2-3-4 along the bottom from the notch end**, then **5-6-7-8 back along the top**: pin 1 is bottom-left, pin 8 is top-left.
+Two things go to pin 30, so run one jumper from pin 30 to an empty column, tape it **G**, and put film lead 2 and the 1 MΩ there.
+
+Either film lead can go either way round. Pins 29 and 30 sit side by side on the header's outer end: 29 on the inner row, 30 on the edge row.
 
 ```
-   8  7  6  5
-  ┌──────────┐
-  ◖ MCP6002  │      ◖ = notch / dot
-  └──────────┘
-   1  2  3  4
+  film lead 1 ──┬──────────── P ── 100 kΩ ──► Pi pin 29 (GPIO5)
+                │             │
+             [ film ]       1 MΩ
+                │             │
+  film lead 2 ──┴─────────────┴─────────────► Pi pin 30 (GND)
 ```
 
-| Part | From | To |
-|------|------|----|
-| wire | chip **pin 8** | 3V3 rail |
-| wire | chip **pin 4** | GND rail |
-| 100 nF cap | chip **pin 8** | chip **pin 4** (keep it close to the chip) |
+**Why it's safe:** a hard tap on the film can spike to tens of volts. The **100 kΩ** limits that to a tiny current the Pi's pin protects itself from, and the **1 MΩ** drains the charge so the pin idles at 0 V. Never connect the film to a Pi pin without the 100 kΩ. The film itself can't be damaged by this.
 
-### 6b. Middle voltage (1.65 V)
+**Extra protection (optional):** if you have the two 1N4148 diodes, add them on the Pi side of the 100 kΩ (the column going to pin 29, call it **IN**):
+- diode 1: plain end on **IN**, striped end on **3.3 V** (Pi physical 1)
+- diode 2: plain end on **GND**, striped end on **IN**
 
-Pick three empty breadboard columns and tape-label them **MID**, **REF** and **P**. Each is one electrical point.
-
-| Part | From | To |
-|------|------|----|
-| 10 kΩ | 3V3 rail | MID |
-| 10 kΩ | MID | GND rail |
-| 1 µF cap | MID (**+** leg if it has one) | GND rail |
-| wire | MID | chip **pin 3** |
-| wire | chip **pin 1** | chip **pin 2** |
-| wire | chip **pin 1** | REF |
-
-**Check:** power up and set the Fluke to **V**, black probe on GND. **MID** and **REF** should both read about **1.65 V**. If you see 0 V or 3.3 V, recheck 6a/6b. Power off again.
-
-### 6c. Sensor input (protects the chip)
-
-| Part | From | To |
-|------|------|----|
-| 1 MΩ | P | REF |
-| 100 kΩ | P | chip **pin 5** |
-| diode 1 | **plain end** on chip **pin 5** | **striped end** on REF |
-| diode 2 | **plain end** on REF | **striped end** on chip **pin 5** |
-
-The two diodes sit side by side between the same two points, facing **opposite** ways.
-
-### 6d. Amplifier and filter
-
-| Part | From | To |
-|------|------|----|
-| 100 kΩ | chip **pin 7** | chip **pin 6** |
-| 10 kΩ | chip **pin 6** | REF |
-| 1 kΩ | chip **pin 7** | an empty column, tape it **OUT** |
-| 100 nF cap | OUT | GND rail |
+**Sensitivity is set by the 1 MΩ:** smaller (470 kΩ) = less sensitive, bigger (2.2 MΩ) = more sensitive.
 
 ---
 
-## Step 7: Connect the ADS1015 (the Pi can't read voltages by itself)
-
-Use the labels printed on the ADS1015 board:
-
-| ADS1015 label | To |
-|---------------|----|
-| **VDD** (or VCC) | 3V3 rail |
-| **GND** | GND rail |
-| **SCL** | Pi **physical 5** (GPIO3) |
-| **SDA** | Pi **physical 3** (GPIO2) |
-| **ADDR** | GND rail |
-| **A0** | OUT (from 6d) |
-
-Leave A1, A2, A3 and ALRT unconnected.
+## Step 7: Test the sensor
 
 ```bash
-i2cdetect -y 1
+python3 tools/hw_test.py piezo -s 20
 ```
 
-**Pass:** `48` appears in the grid. If you see nothing, check SDA/SCL (often swapped) and that I2C is enabled.
-
-```bash
-python3 tools/hw_test.py piezo -s 10
-```
-
-**Pass:** "Idle level" is about 1.65 V. No sensor is connected yet, so there are no HITs.
-
----
+**Pass:** it says the pin is **LOW (good)**. Lay the film flat on the table: sitting still, nothing prints. Tap it with a finger: `HIT` and a few pulses. If it's always HIGH, check the 1 MΩ goes to GND.
 
 ## Step 8: Fit the piezo film under the pill bowl
 
-1. **Power off.** Connect the film's two leads: one to **P**, the other to **REF**. Not GND. Either way round works.
+1. **Power off.** The leads are already wired in step 6. Make them long enough to reach the bowl, or extend them with jumper wires.
 2. Fix the film flat **at the bottom of the pill compartment / bowl, where pills land**, with double-sided tape. Pills should hit it directly or hit a thin plate resting on it.
 3. Cushion the bowl from the frame with foam or rubber, so motor shake doesn't reach the film.
 4. Keep the film's wires away from the motor wires, and tape them down so they don't flap.
@@ -329,27 +279,22 @@ Empty all three compartments first.
 python3 tools/hw_test.py piezo-calibrate
 ```
 
-It measures background noise, runs each motor briefly to measure shake, then asks you to drop a dummy pill 5 times. It saves a threshold halfway between. If it says it can't tell them apart, improve the mounting from step 8, then run it again.
+It counts pulses with nothing happening, then while each motor runs briefly, then asks you to drop a dummy pill 5 times. It saves how many pulses mean "a pill". If it can't tell them apart, it tells you which resistor to change or to improve the mounting from step 8, then run it again.
 
-### 9b. Teach it "cup picked up"
+### 9b. Check "cup picked up"
 
-The same film also notices the cup being lifted. While a dose is waiting, a pickup marks it **taken** (History shows *Taken ✓ (picked up)*). No pickup means the usual reminder, alarm and *not taken* alerts, saying "No pickup detected". The sensor is ignored while a motor runs and for 3 s after, so dispensing never counts as a pickup.
+The same film also notices the cup being lifted. While a dose is waiting, a pickup marks it **taken** (History shows *Taken ✓ (picked up)*). No pickup means the usual reminder, alarm and *not taken* alerts, saying "No pickup detected". The sensor is ignored while a motor runs and for 3 s after, so dispensing never counts as a pickup. A pickup needs knocks spread over a short time, so one tap on the table doesn't count.
 
-```bash
-python3 tools/hw_test.py pickup-calibrate
-```
-
-It measures the cup sitting still, then asks you to pick it up and put it back 3 times. Then check it the way the app uses it:
+Nothing to calibrate. Check it the way the app uses it:
 
 ```bash
 python3 tools/hw_test.py pickup
 ```
 
-**Pass:** every pickup prints `PICKUP DETECTED`; tapping the table, typing nearby or dropping a pill does not.
+**Pass:** every pickup prints `PICKUP DETECTED`; one tap on the table or dropping a pill does not.
 
-- **False pickups (too sensitive):** raise the threshold, e.g. `python3 tools/hw_test.py pickup-calibrate --set 0.3`.
-- **Missed pickups:** lower it with `--set`, or make the cup sit directly on the film's plate.
-- The thresholds live in `data/calibration.json`. After changing one, restart the app: `sudo systemctl restart pill-dispenser`.
+- **False pickups (too sensitive):** swap the 1 MΩ for 470 kΩ, cushion the bowl, tape the film's wires down.
+- **Missed pickups:** swap the 1 MΩ for 2.2 MΩ, or make the cup sit directly on the film.
 - To turn pickups off, set `PICKUP_SENSOR = False` in `config.py`.
 
 ---
@@ -401,8 +346,104 @@ Open the app on your phone. The yellow **SIM** badge is gone, and *Dispense Now*
 | LEFT motor IA / IB | 12 / 37 | 18 / 26 |
 | CENTRE motor IA / IB | 7 / 26 | 4 / 7 |
 | RIGHT motor IA / IB (SINGLE board, channel B) | 24 / 21 | 8 / 9 |
-| Sensor board 3.3 V | 1 | – |
-| Sensor board GND | 9 | – |
-| ADS1015 SDA / SCL | 3 / 5 | 2 / 3 |
+| Piezo film (through 100 kΩ) | 29 | 5 |
+| Piezo film GND (and 1 MΩ) | 30 | – |
 
 Motor pins are also in `config.py`. Optional extras for later, all off by default in `config.py`: speaker (GPIO16), "I took it" button (GPIO14), LCD (`hw_test.py lcd`).
+
+---
+
+## Appendix: amplifier version of the sensor (optional)
+
+Only if the breadboard-only sensor (step 6) can't hear pills reliably. This version measures *how hard* each knock is instead of just "knock / no knock", and can be tuned in software. It needs an **MCP6002** chip and an **ADS1015** board. Build it instead of step 6, then set `PIEZO_INPUT = "ads1015"` in `config.py`, and connect the film's two leads to **P** and **REF** (not GND). Calibrate with `piezo-calibrate` and `pickup-calibrate` (`--set 0.3` makes pickups less sensitive).
+
+Use a **separate breadboard**, or the far end of the big one, with **its own rails**. This board runs on **3.3 V**, never 5 V.
+
+Parts: **MCP6002** chip (8 legs), **ADS1015** board, resistors **3 x 10 kΩ, 2 x 100 kΩ, 1 x 1 MΩ, 1 x 1 kΩ**, **2 x 1N4148** diodes, **2 x 100 nF** caps, **1 x 1 µF** cap.
+
+### A6a. Power
+
+| Wire from | To |
+|-----------|----|
+| Pi **physical 1** (3.3 V) | sensor board **+ rail**. Tape it "3V3" |
+| Pi **physical 9** (GND) | sensor board **− rail**. Tape it "GND" |
+
+Push the **MCP6002** across the breadboard's centre gap, notch/dot facing left. Looking from above, pins go **1-2-3-4 along the bottom from the notch end**, then **5-6-7-8 back along the top**: pin 1 is bottom-left, pin 8 is top-left.
+
+```
+   8  7  6  5
+  ┌──────────┐
+  ◖ MCP6002  │      ◖ = notch / dot
+  └──────────┘
+   1  2  3  4
+```
+
+| Part | From | To |
+|------|------|----|
+| wire | chip **pin 8** | 3V3 rail |
+| wire | chip **pin 4** | GND rail |
+| 100 nF cap | chip **pin 8** | chip **pin 4** (keep it close to the chip) |
+
+### A6b. Middle voltage (1.65 V)
+
+Pick three empty breadboard columns and tape-label them **MID**, **REF** and **P**. Each is one electrical point.
+
+| Part | From | To |
+|------|------|----|
+| 10 kΩ | 3V3 rail | MID |
+| 10 kΩ | MID | GND rail |
+| 1 µF cap | MID (**+** leg if it has one) | GND rail |
+| wire | MID | chip **pin 3** |
+| wire | chip **pin 1** | chip **pin 2** |
+| wire | chip **pin 1** | REF |
+
+**Check:** power up and set the Fluke to **V**, black probe on GND. **MID** and **REF** should both read about **1.65 V**. If you see 0 V or 3.3 V, recheck A6a/A6b. Power off again.
+
+### A6c. Sensor input (protects the chip)
+
+| Part | From | To |
+|------|------|----|
+| 1 MΩ | P | REF |
+| 100 kΩ | P | chip **pin 5** |
+| diode 1 | **plain end** on chip **pin 5** | **striped end** on REF |
+| diode 2 | **plain end** on REF | **striped end** on chip **pin 5** |
+
+The two diodes sit side by side between the same two points, facing **opposite** ways.
+
+### A6d. Amplifier and filter
+
+| Part | From | To |
+|------|------|----|
+| 100 kΩ | chip **pin 7** | chip **pin 6** |
+| 10 kΩ | chip **pin 6** | REF |
+| 1 kΩ | chip **pin 7** | an empty column, tape it **OUT** |
+| 100 nF cap | OUT | GND rail |
+
+---
+
+### A7. Connect the ADS1015
+
+Use the labels printed on the ADS1015 board:
+
+| ADS1015 label | To |
+|---------------|----|
+| **VDD** (or VCC) | 3V3 rail |
+| **GND** | GND rail |
+| **SCL** | Pi **physical 5** (GPIO3) |
+| **SDA** | Pi **physical 3** (GPIO2) |
+| **ADDR** | GND rail |
+| **A0** | OUT (from A6d) |
+
+Leave A1, A2, A3 and ALRT unconnected.
+
+```bash
+i2cdetect -y 1
+```
+
+**Pass:** `48` appears in the grid. If you see nothing, check SDA/SCL (often swapped) and that I2C is enabled.
+
+```bash
+python3 tools/hw_test.py piezo -s 10
+```
+
+**Pass:** "Idle level" is about 1.65 V.

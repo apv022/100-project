@@ -30,7 +30,11 @@ PILLS = [
 # per dispense. Each motor's own angle and speed are calibrated with
 # `python3 tools/hw_test.py calibrate|tune <motor|all>` and saved in
 # data/calibration.json, which overrides the default here.
-ADS1015_ADDR = 0x48       # piezo drop sensor ADC (I2C bus 1)
+PIEZO_INPUT = "gpio"      # how the piezo film is wired (docs/hardware-guide.md step 6):
+                          #   "gpio"    straight to PIEZO_PIN with two resistors on the breadboard (default)
+                          #   "ads1015" through the MCP6002 amplifier + ADS1015 board on I2C
+PIEZO_PIN = 5             # GPIO5 = physical pin 29 (gpio wiring only)
+ADS1015_ADDR = 0x48       # piezo ADC on I2C bus 1 (ads1015 wiring only)
 DROP_SENSOR = True        # use the piezo to confirm each pill (needs `hw_test.py piezo-calibrate`)
 DROP_WAIT = 1.0           # seconds to keep listening after the motor stops (pill falling)
 PICKUP_SENSOR = True      # the piezo also notices the cup being picked up: waiting doses count as taken

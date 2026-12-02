@@ -14,8 +14,7 @@ Stop the app first (it may own the pins):  sudo systemctl stop pill-dispenser
   python3 tools/hw_test.py piezo               live view of the drop sensor; tap it / drop pills
   python3 tools/hw_test.py piezo-calibrate     learn motor shake vs pill drops (saves a threshold)
   python3 tools/hw_test.py dispense left       one full real dispense with the drop check
-  python3 tools/hw_test.py pickup-calibrate    learn "cup sitting still" vs "cup picked up" (saves a threshold)
-  python3 tools/hw_test.py pickup-calibrate --set 0.25   set the pickup threshold directly (higher = less sensitive)
+  python3 tools/hw_test.py pickup-calibrate    amplifier wiring only: learn "still" vs "picked up"; --set 0.25 sets it
   python3 tools/hw_test.py pickup              watch for pickups exactly the way the app does
 
 Optional extras (not in the current build): speaker, button, lcd.
@@ -46,10 +45,13 @@ def pill_for(name):
     return PILLS[NAMES[name.lower()]]
 
 
+DIGITAL = config.PIEZO_INPUT != "ads1015"
+
+
 def open_piezo():
-    from app.piezo import Piezo, PiezoError
+    from app.piezo import PiezoError, open_sensor
     try:
-        return Piezo()
+        return open_sensor()
     except PiezoError as e:
         sys.exit(f"Drop sensor problem: {e}")
 
@@ -195,6 +197,8 @@ def t_step(args):
 # ----------------------------------------------------------------- piezo
 def t_piezo(args):
     pz = open_piezo()
+    if DIGITAL:
+        return _piezo_pulses(pz, args.seconds)
     try:
         base = pz.baseline(0.5)
         print(f"Idle level: {base:.3f} V  (should be 1.5-1.8 V; 0 or 3.3 V = wiring problem)")
@@ -213,9 +217,82 @@ def t_piezo(args):
         pz.close()
 
 
+def _piezo_pulses(pz, seconds):
+    """Live view for the gpio-wired piezo: each knock is a burst of pulses."""
+    print(f"Piezo on GPIO{config.PIEZO_PIN}. Pin is {'HIGH (check wiring: should idle LOW)' if pz.dev.value else 'LOW (good)'}.")
+    print(f"Watching {seconds:g} s. Tap the film or drop a dummy pill. Ctrl+C to stop.")
+    try:
+        end = time.monotonic() + seconds
+        last = pz.pulses()
+        while time.monotonic() < end:
+            time.sleep(0.3)
+            n = pz.pulses()
+            if n != last:
+                print(f"  HIT  {n - last:3d} pulses  {'#' * min(40, n - last)}")
+                last = n
+    except KeyboardInterrupt:
+        pass
+    finally:
+        pz.close()
+
+
+def _count(pz, seconds):
+    start = pz.pulses()
+    time.sleep(seconds)
+    return pz.pulses() - start
+
+
+def _piezo_calibrate_pulses(pz, args):
+    from app.hardware import make_motor, run_motor, save_calibration
+    try:
+        quiet = _count(pz, 2.0)
+        print(f"1/3  Background: {quiet} pulses in 2 s")
+        print("2/3  Motor shake. Compartments must be EMPTY. Each motor turns briefly...")
+        input("     Press Enter to start. ")
+        shake = quiet
+        for name in ("left", "centre", "right"):
+            m = make_motor(pill_for(name))
+            start = pz.pulses()
+            try:
+                run_motor(m, 0.6)
+            finally:
+                m.close()
+            time.sleep(0.3)
+            n = pz.pulses() - start
+            shake = max(shake, n)
+            print(f"     {name:6s} shake: {n} pulses")
+        print(f"3/3  Pill drops. Drop one dummy pill into the bowl, the way it falls from the chute, {args.drops} times.")
+        hits = []
+        for k in range(args.drops):
+            input(f"     Drop {k + 1}/{args.drops}: press Enter, then drop the pill within 3 seconds. ")
+            n = _count(pz, 3.0)
+            hits.append(n)
+            print(f"     drop: {n} pulses")
+    except KeyboardInterrupt:
+        sys.exit("\nCancelled, nothing saved.")
+    finally:
+        pz.close()
+    weakest = min(hits)
+    print(f"\nMost motor/background pulses: {shake}   fewest from a pill drop: {weakest}")
+    if weakest == 0:
+        print("A drop made no pulses: the sensor isn't sensitive enough. Use a bigger resistor across")
+        print("the film (e.g. 2.2 MOhm instead of 1 MOhm), or make pills land right on the film.")
+    elif weakest <= shake:
+        print("Motor shake makes as many pulses as a pill. Fixes: cushion the bowl from the frame")
+        print("(foam/rubber), tape the film's wires down, or a smaller resistor across the film (470 kOhm).")
+    if weakest <= shake:
+        if input("Save anyway? (y/N) ").strip().lower() != "y":
+            sys.exit("Nothing saved.")
+    need = max(1, min(weakest, shake + 1))
+    save_calibration("piezo", {"min_pulses": need, "shake": shake, "weakest_drop": weakest})
+    print(f"Saved: a pill = {need}+ pulses. Next: python3 tools/hw_test.py dispense left")
+
+
 def t_piezo_calibrate(args):
     from app.hardware import make_motor, run_motor, save_calibration
     pz = open_piezo()
+    if DIGITAL:
+        return _piezo_calibrate_pulses(pz, args)
     try:
         base = pz.baseline(0.5)
         print(f"Idle level {base:.3f} V.")
@@ -268,6 +345,10 @@ def t_piezo_calibrate(args):
 
 def t_pickup_calibrate(args):
     from app.hardware import load_calibration, save_calibration
+    if DIGITAL:
+        sys.exit("Nothing to calibrate with the piezo wired straight to the Pi: the pin's logic level is the\n"
+                 "threshold. Check it with: python3 tools/hw_test.py pickup\n"
+                 "Too sensitive: smaller resistor across the film (470 kOhm). Missing pickups: bigger (2.2 MOhm).")
     if args.set is not None:
         save_calibration("pickup", {**load_calibration().get("pickup", {}), "threshold": round(args.set, 3)})
         sys.exit(f"Saved pickup threshold {args.set:.3f} V. Restart the app: sudo systemctl restart pill-dispenser")
@@ -309,12 +390,13 @@ def t_pickup_calibrate(args):
 def t_pickup(args):
     from app.hardware import load_calibration
     from app.piezo import PickupWatcher
-    cal = load_calibration().get("pickup")
+    cal = {"threshold": None} if DIGITAL else load_calibration().get("pickup")
     if not cal:
         sys.exit("Not calibrated yet: python3 tools/hw_test.py pickup-calibrate")
     pz = open_piezo()
-    w = PickupWatcher(pz, cal["threshold"])
-    print(f"Threshold {cal['threshold']:.3f} V. Watching {args.seconds:g} s: pick up the cup, tap the table, "
+    w = PickupWatcher(pz, cal["threshold"] or pz.THRESHOLD)
+    what = f"Piezo on GPIO{config.PIEZO_PIN}" if DIGITAL else f"Threshold {cal['threshold']:.3f} V"
+    print(f"{what}. Watching {args.seconds:g} s: pick up the cup, tap the table, "
           "drop a pill, and see which ones count. Ctrl+C to stop.")
     try:
         w.arm(True)
@@ -469,7 +551,8 @@ def main(argv=None):
     for name, default in (("button", 20.0), ("lcd", 10.0)):
         sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)
     args = ap.parse_args(argv)
-    if args.test not in ("piezo", "show", "pickup", "pickup-calibrate"):
+    i2c_only = not DIGITAL and args.test in ("piezo", "pickup", "pickup-calibrate")
+    if args.test != "show" and not i2c_only:
         need_gpiozero()
     {"motor": t_motor, "motors": t_motors, "calibrate": t_calibrate, "step": t_step,
      "tune": t_tune, "show": t_show,

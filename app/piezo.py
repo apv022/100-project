@@ -1,8 +1,17 @@
-"""Piezo drop sensor: film -> MCP6002 amplifier -> ADS1015 ADC on I2C.
+"""Piezo film sensor: hears pills landing and the cup being picked up.
 
-The amplifier idles at about 1.65 V. A pill hitting the film makes the voltage
-jump up/down briefly. We record the biggest jump away from the idle level
-during a dispense; above the calibrated threshold = a pill dropped.
+Two ways to wire it (config.PIEZO_INPUT):
+
+  "gpio"    (default) film straight to a GPIO pin through two resistors on the
+            breadboard (DigitalPiezo). A knock big enough to pass the pin's
+            ~1.3 V logic level counts as a pulse. Sensitivity is set by the
+            resistor across the film, not in software.
+  "ads1015" film -> MCP6002 amplifier -> ADS1015 ADC on I2C (Piezo). Idles at
+            about 1.65 V; we record the biggest jump from that, compared with a
+            calibrated threshold in volts.
+
+Both offer volts(), baseline() and peak(), so Recorder and PickupWatcher work
+with either.
 """
 import logging
 import threading
@@ -77,6 +86,70 @@ class Piezo:
             pass
 
 
+class DigitalPiezo:
+    """Film wired straight to a GPIO pin (see docs/hardware-guide.md step 6).
+
+    Every rising edge on the pin is a pulse, counted in the background by
+    gpiozero's edge detection, so short knocks aren't missed. volts() reports
+    HIGH if the pin is high or a pulse arrived since the last call, else 0 V,
+    so the volt-based code (thresholds of LEVEL / 2) works unchanged."""
+
+    LEVEL = 3.3
+    THRESHOLD = LEVEL / 2
+    sample_gap = 0.03   # PickupWatcher: one knock's ringing fits in one sample, a lift spans several
+
+    def __init__(self, pin=None):
+        try:
+            from gpiozero import DigitalInputDevice
+            self.dev = DigitalInputDevice(pin if pin is not None else config.PIEZO_PIN,
+                                          pull_up=None, active_state=True)
+        except Exception as e:
+            raise PiezoError(f"can't open the piezo pin GPIO{pin or config.PIEZO_PIN} ({e})")
+        self._lock = threading.Lock()
+        self.count = 0
+        self._seen = 0
+        self.dev.when_activated = self._edge
+
+    def _edge(self):
+        with self._lock:
+            self.count += 1
+
+    def pulses(self):
+        with self._lock:
+            return self.count
+
+    def volts(self):
+        c = self.pulses()
+        hit, self._seen = c != self._seen, c
+        return self.LEVEL if hit or self.dev.value else 0.0
+
+    def baseline(self, seconds=0.0):
+        self.volts()            # forget pulses from before
+        return 0.0
+
+    def peak(self, seconds, base=None):
+        start = self.pulses()
+        time.sleep(seconds)
+        return self.LEVEL if self.pulses() > start or self.dev.value else 0.0
+
+    def close(self):
+        try:
+            self.dev.close()
+        except Exception:
+            pass
+
+
+def open_sensor():
+    """The piezo the way config.PIEZO_INPUT says it is wired. Raises PiezoError."""
+    if config.PIEZO_INPUT == "ads1015":
+        return Piezo()
+    return DigitalPiezo()
+
+
+def is_digital(sensor):
+    return isinstance(sensor, DigitalPiezo) or hasattr(sensor, "pulses")
+
+
 class Recorder:
     """Records the biggest jump in a background thread while the motor runs."""
 
@@ -115,7 +188,7 @@ class PickupWatcher:
     click isn't enough). It stays deaf while a motor runs and for PICKUP_SETTLE
     seconds after, so pills landing and the motor's shake never count."""
 
-    SAMPLE_GAP = 0.002   # ~300 samples/s: enough for a pickup, light on the Pi's CPU
+    SAMPLE_GAP = 0.002   # ADS1015: ~300 samples/s, enough for a pickup and light on the Pi's CPU
 
     def __init__(self, piezo, threshold):
         self.piezo = piezo
@@ -183,7 +256,7 @@ class PickupWatcher:
                 if len(hits) >= config.PICKUP_MIN_HITS and not self._deaf():
                     log.info("cup picked up (%.3f V from idle)", abs(v - base))
                     self.picked = True
-            time.sleep(self.SAMPLE_GAP)
+            time.sleep(getattr(self.piezo, "sample_gap", self.SAMPLE_GAP))
 
     def close(self):
         self._closed.set()
