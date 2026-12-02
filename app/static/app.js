@@ -297,7 +297,8 @@ function dispenser() {
       const t = { ok: h.source === 'schedule' ? 'Dispensed (sched.)' : 'Dispensed', empty: 'Container empty',
                   no_pill: 'Nothing came out', error: 'Hardware error', taken: 'Taken ✓', skipped: 'Skipped',
                   not_taken: 'NOT taken' };
-      return (t[h.status] || h.status) + (h.qty > 1 ? ' ×' + h.qty : '');
+      const how = h.status === 'taken' && h.source === 'pickup' ? ' (picked up)' : '';
+      return (t[h.status] || h.status) + how + (h.qty > 1 ? ' ×' + h.qty : '');
     },
   };
 }

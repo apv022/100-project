@@ -68,8 +68,8 @@ Times use the Pi's clock. Set the timezone with `sudo raspi-config` > Localisati
 
 Build: 3 x N20 motors on 2 x L9110S boards + a piezo film drop sensor (MCP6002 + ADS1015), all powered by the Pi. **Step-by-step wiring, with a test after each step: `docs/hardware-guide.md`.**
 
-- **Tests:** `python3 tools/hw_test.py motor left | motors | show | calibrate | tune | step | piezo | piezo-calibrate | dispense`. Use `all` with calibrate, tune and step to do all three motors.
-- **Real mode:** `PILL_DRIVER=gpio` in `data/pill.env`, then `./install.sh`. Motors make timed moves (each motor's angle and speed are calibrated separately and saved in `data/calibration.json`), one at a time with a soft start. The piezo confirms each pill; if no drop is heard, the app reports "Nothing came out" and doesn't count it.
+- **Tests:** `python3 tools/hw_test.py motor left | motors | show | calibrate | tune | step | piezo | piezo-calibrate | dispense | pickup-calibrate | pickup`. Use `all` with calibrate, tune and step to do all three motors.
+- **Real mode:** `PILL_DRIVER=gpio` in `data/pill.env`, then `./install.sh`. Motors make timed moves (each motor's angle and speed are calibrated separately and saved in `data/calibration.json`), one at a time with a soft start. The piezo confirms each pill; if no drop is heard, the app reports "Nothing came out" and doesn't count it. While a dose waits, the piezo also listens for the cup being **picked up**: that marks the dose taken. No pickup = the usual reminder, alarm and *not taken* alerts.
 - **Driver code:** `app/hardware.py` (`GpioDriver`) and `app/piezo.py`.
 
 ## Config

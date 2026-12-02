@@ -331,6 +331,27 @@ python3 tools/hw_test.py piezo-calibrate
 
 It measures background noise, runs each motor briefly to measure shake, then asks you to drop a dummy pill 5 times. It saves a threshold halfway between. If it says it can't tell them apart, improve the mounting from step 8, then run it again.
 
+### 9b. Teach it "cup picked up"
+
+The same film also notices the cup being lifted. While a dose is waiting, a pickup marks it **taken** (History shows *Taken ✓ (picked up)*). No pickup means the usual reminder, alarm and *not taken* alerts, saying "No pickup detected". The sensor is ignored while a motor runs and for 3 s after, so dispensing never counts as a pickup.
+
+```bash
+python3 tools/hw_test.py pickup-calibrate
+```
+
+It measures the cup sitting still, then asks you to pick it up and put it back 3 times. Then check it the way the app uses it:
+
+```bash
+python3 tools/hw_test.py pickup
+```
+
+**Pass:** every pickup prints `PICKUP DETECTED`; tapping the table, typing nearby or dropping a pill does not.
+
+- **False pickups (too sensitive):** raise the threshold, e.g. `python3 tools/hw_test.py pickup-calibrate --set 0.3`.
+- **Missed pickups:** lower it with `--set`, or make the cup sit directly on the film's plate.
+- The thresholds live in `data/calibration.json`. After changing one, restart the app: `sudo systemctl restart pill-dispenser`.
+- To turn pickups off, set `PICKUP_SENSOR = False` in `config.py`.
+
 ---
 
 ## Step 10: Full dispense test, per container

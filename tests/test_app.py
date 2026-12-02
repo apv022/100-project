@@ -167,6 +167,31 @@ class DoseFlowTest(Base):
         scheduler.tick(self.now + timedelta(minutes=1))
         self.assertEqual(doses.pending(), [])
 
+    def test_pickup_sensor_flow(self):
+        class Cup(SimulatedDriver):
+            cup_sensor = True
+            watching = None
+            lifted = False
+
+            def watch_cup(self, on):
+                self.watching = on
+
+            def cup_state(self):
+                return "empty" if self.lifted else None
+        dispenser._driver = drv = Cup()
+        self.add()
+        scheduler.tick(self.now)
+        self.assertTrue(drv.watching)                  # dose waiting: listening
+        scheduler.tick(self.now + timedelta(minutes=6))
+        self.assertIn("No pickup detected", notify.all_()[0]["message"])
+        drv.lifted = True
+        scheduler.tick(self.now + timedelta(minutes=7))
+        self.assertEqual(doses.pending(), [])
+        self.assertFalse(drv.watching)                 # nothing waiting: stop listening
+        self.assertEqual(notify.all_()[0]["title"], "Dose picked up")
+        h = storage.get_history()[0]
+        self.assertEqual((h["status"], h["source"]), ("taken", "pickup"))
+
     def test_failed_dispense_makes_failed_dose(self):
         class Broken(SimulatedDriver):
             def dispense_one(self, pill):

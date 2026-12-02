@@ -1,7 +1,8 @@
 """Hardware drivers. The app only talks to hardware through a Driver.
 
   sim  - SimulatedDriver: no hardware, everything is logged (default)
-  gpio - GpioDriver: L9110S motors (timed moves) + piezo drop sensor
+  gpio - GpioDriver: L9110S motors (timed moves) + piezo drop sensor,
+         which also notices the cup being picked up
          (optional extras: speaker, "I took it" button)
 
 Switch with PILL_DRIVER=gpio in data/pill.env after calibrating each motor
@@ -158,6 +159,12 @@ class Driver:
         """"empty" (dose counts as taken), "full", or None if there is no sensor."""
         return None
 
+    def watch_cup(self, on):
+        """Doses are waiting (on) or not (off): listen for the cup being picked up."""
+
+    # True when cup_state() can report a pickup.
+    cup_sensor = False
+
     # Set by the app: called when the red button is pressed.
     on_button = None
 
@@ -201,19 +208,28 @@ class GpioDriver(Driver):
 
     def __init__(self):
         self.motors = {p["id"]: make_motor(p) for p in config.PILLS}
-        self.piezo = None
+        self.piezo = None        # set = each pill is confirmed by the drop check
         self.threshold = None
-        if config.DROP_SENSOR:
-            cal = load_calibration().get("piezo")
-            if not cal:
-                log.warning("drop sensor not calibrated (tools/hw_test.py piezo-calibrate): pills are not confirmed")
+        self.pickup = None       # set = the cup being picked up counts as taken
+        self._pz = None
+        cal = load_calibration()
+        drop = cal.get("piezo") if config.DROP_SENSOR else None
+        lift = cal.get("pickup") if config.PICKUP_SENSOR else None
+        if config.DROP_SENSOR and not drop:
+            log.warning("drop sensor not calibrated (tools/hw_test.py piezo-calibrate): pills are not confirmed")
+        if config.PICKUP_SENSOR and not lift:
+            log.warning("pickup not calibrated (tools/hw_test.py pickup-calibrate): doses need the I took it button")
+        if drop or lift:
+            from .piezo import Piezo, PiezoError, PickupWatcher
+            try:
+                self._pz = Piezo()
+            except PiezoError as e:
+                log.error("piezo sensor unavailable, no drop or pickup checks: %s", e)
             else:
-                from .piezo import Piezo, PiezoError
-                try:
-                    self.piezo = Piezo()
-                    self.threshold = cal["threshold"]
-                except PiezoError as e:
-                    log.error("drop sensor unavailable, pills are not confirmed: %s", e)
+                if drop:
+                    self.piezo, self.threshold = self._pz, drop["threshold"]
+                if lift:
+                    self.pickup = PickupWatcher(self._pz, lift["threshold"])
         self.speaker = make_speaker()
         self._sound = threading.Lock()
         self._alarm = threading.Event()
@@ -227,6 +243,15 @@ class GpioDriver(Driver):
                  list(self.motors), config.SPEAKER_PIN, config.BUTTON_PIN)
 
     def dispense_one(self, pill):
+        if self.pickup:
+            self.pickup.hold()        # the motor and the falling pill aren't a pickup
+        try:
+            return self._dispense_one(pill)
+        finally:
+            if self.pickup:
+                self.pickup.release()
+
+    def _dispense_one(self, pill):
         secs = move_seconds(pill)
         rec = None
         if self.piezo:
@@ -249,6 +274,20 @@ class GpioDriver(Driver):
             raise DispenseError(f"{exc}. A pill may have dropped: check the cup.") from exc
         log.info("%s drop check: peak %.3f V (threshold %.3f)", pill["id"], top, self.threshold)
         return top >= self.threshold
+
+    # --- cup pickup ---------------------------------------------------------
+    @property
+    def cup_sensor(self):
+        return self.pickup is not None
+
+    def watch_cup(self, on):
+        if self.pickup:
+            self.pickup.arm(on)
+
+    def cup_state(self):
+        if self.pickup and self.pickup.take():
+            return "empty"
+        return None
 
     # --- sound (never blocks the caller) -----------------------------------
     def beep(self, pattern):
@@ -286,7 +325,7 @@ class GpioDriver(Driver):
         for m in self.motors.values():
             m.stop()
             m.close()
-        for dev in (self.speaker, self.button, self.piezo):
+        for dev in (self.pickup, self.speaker, self.button, self.piezo, self._pz):
             if dev is not None:
                 dev.close()
 

@@ -33,6 +33,11 @@ PILLS = [
 ADS1015_ADDR = 0x48       # piezo drop sensor ADC (I2C bus 1)
 DROP_SENSOR = True        # use the piezo to confirm each pill (needs `hw_test.py piezo-calibrate`)
 DROP_WAIT = 1.0           # seconds to keep listening after the motor stops (pill falling)
+PICKUP_SENSOR = True      # the piezo also notices the cup being picked up: waiting doses count as taken
+                          # (needs `hw_test.py pickup-calibrate`). No pickup = the usual reminders and alarm.
+PICKUP_SETTLE = 3.0       # ignore the sensor this long after each dispense (pill rolling, motor coasting)
+PICKUP_MIN_HITS = 3       # this many samples over the pickup threshold...
+PICKUP_WINDOW = 0.5       # ...within this many seconds = a pickup (one tap or bump doesn't count)
 # Optional extras, not part of the current build (None = not fitted):
 SPEAKER_PIN = None        # passive piezo speaker on e.g. 16
 SPEAKER_FREQ = 4000

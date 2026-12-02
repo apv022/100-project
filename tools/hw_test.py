@@ -14,6 +14,9 @@ Stop the app first (it may own the pins):  sudo systemctl stop pill-dispenser
   python3 tools/hw_test.py piezo               live view of the drop sensor; tap it / drop pills
   python3 tools/hw_test.py piezo-calibrate     learn motor shake vs pill drops (saves a threshold)
   python3 tools/hw_test.py dispense left       one full real dispense with the drop check
+  python3 tools/hw_test.py pickup-calibrate    learn "cup sitting still" vs "cup picked up" (saves a threshold)
+  python3 tools/hw_test.py pickup-calibrate --set 0.25   set the pickup threshold directly (higher = less sensitive)
+  python3 tools/hw_test.py pickup              watch for pickups exactly the way the app does
 
 Optional extras (not in the current build): speaker, button, lcd.
 Run with the system python3 (not the app's venv). Ctrl+C stops any test.
@@ -263,6 +266,73 @@ def t_piezo_calibrate(args):
     print(f"Saved drop threshold {threshold:.3f} V. Next: python3 tools/hw_test.py dispense left")
 
 
+def t_pickup_calibrate(args):
+    from app.hardware import load_calibration, save_calibration
+    if args.set is not None:
+        save_calibration("pickup", {**load_calibration().get("pickup", {}), "threshold": round(args.set, 3)})
+        sys.exit(f"Saved pickup threshold {args.set:.3f} V. Restart the app: sudo systemctl restart pill-dispenser")
+    pz = open_piezo()
+    try:
+        base = pz.baseline(0.5)
+        print(f"Idle level {base:.3f} V.")
+        if not 1.2 < base < 2.1:
+            sys.exit("Idle level should be about 1.65 V. Fix the sensor board first (guide step 6).")
+        print("1/2  Put the cup in place with a dummy pill in it. Hands off, keep the table still.")
+        input("     Press Enter, then wait 3 seconds. ")
+        quiet = pz.peak(3.0, base)
+        print(f"     Background noise: {quiet:.3f} V")
+        print(f"2/2  Pick the cup up and put it back, like taking your pills, {args.lifts} times.")
+        lifts = []
+        for k in range(args.lifts):
+            input(f"     Pickup {k + 1}/{args.lifts}: press Enter, then pick the cup up within 3 seconds. ")
+            top = pz.peak(4.0, base)
+            lifts.append(top)
+            print(f"     pickup peak: {top:.3f} V")
+            input("     Put the cup back, let it settle, then press Enter. ")
+    except KeyboardInterrupt:
+        sys.exit("\nCancelled, nothing saved.")
+    finally:
+        pz.close()
+    weakest = min(lifts)
+    print(f"\nBackground: {quiet:.3f} V   weakest pickup: {weakest:.3f} V")
+    if weakest <= quiet * 1.5:
+        print("Can't reliably tell a pickup from background noise. Fixes: make the cup sit directly on the")
+        print("film or its plate, stop the bowl rattling, keep the film's wires taped down.")
+        if input("Save anyway? (y/N) ").strip().lower() != "y":
+            sys.exit("Nothing saved.")
+    # A bit below halfway: the app needs several samples over it, not just the peak.
+    threshold = round(quiet + (weakest - quiet) * 0.4, 3)
+    save_calibration("pickup", {"threshold": threshold, "quiet": round(quiet, 3), "weakest_pickup": round(weakest, 3)})
+    print(f"Saved pickup threshold {threshold:.3f} V. Check it: python3 tools/hw_test.py pickup")
+
+
+def t_pickup(args):
+    from app.hardware import load_calibration
+    from app.piezo import PickupWatcher
+    cal = load_calibration().get("pickup")
+    if not cal:
+        sys.exit("Not calibrated yet: python3 tools/hw_test.py pickup-calibrate")
+    pz = open_piezo()
+    w = PickupWatcher(pz, cal["threshold"])
+    print(f"Threshold {cal['threshold']:.3f} V. Watching {args.seconds:g} s: pick up the cup, tap the table, "
+          "drop a pill, and see which ones count. Ctrl+C to stop.")
+    try:
+        w.arm(True)
+        end = time.monotonic() + args.seconds
+        while time.monotonic() < end:
+            if w.take():
+                print("  PICKUP DETECTED")
+                w.hold()
+                w.release()      # deaf for PICKUP_SETTLE seconds, like after a dispense
+                time.sleep(config.PICKUP_SETTLE)
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        w.close()
+        pz.close()
+
+
 def t_dispense(args):
     from app.hardware import DispenseError, GpioDriver
     p = pill_for(args.motor)
@@ -391,15 +461,20 @@ def main(argv=None):
     s.add_argument("--drops", type=int, default=5)
     s = sub.add_parser("dispense")
     s.add_argument("motor")
+    s = sub.add_parser("pickup-calibrate")
+    s.add_argument("--lifts", type=int, default=3)
+    s.add_argument("--set", type=float, help="save this threshold in volts (higher = less sensitive)")
+    sub.add_parser("pickup").add_argument("-s", "--seconds", type=float, default=60.0)
     sub.add_parser("speaker")
     for name, default in (("button", 20.0), ("lcd", 10.0)):
         sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)
     args = ap.parse_args(argv)
-    if args.test not in ("piezo", "show"):
+    if args.test not in ("piezo", "show", "pickup", "pickup-calibrate"):
         need_gpiozero()
     {"motor": t_motor, "motors": t_motors, "calibrate": t_calibrate, "step": t_step,
      "tune": t_tune, "show": t_show,
      "piezo": t_piezo, "piezo-calibrate": t_piezo_calibrate, "dispense": t_dispense,
+     "pickup-calibrate": t_pickup_calibrate, "pickup": t_pickup,
      "speaker": t_speaker, "button": t_button, "lcd": t_lcd}[args.test](args)
 
 

@@ -99,6 +99,43 @@ class GpioDriverTest(unittest.TestCase):
         with self.assertRaises(self.hw.DispenseError):
             self._with_piezo(FakePiezo(fail=True), False)
 
+    def test_pickup_marks_cup_empty_but_not_during_dispense(self):
+        from app.piezo import PickupWatcher
+        config.PICKUP_SETTLE, config.PICKUP_WINDOW, config.PICKUP_MIN_HITS = 0.1, 0.5, 3
+        pz = FakePiezo(bump=0.5)
+        self.drv.pickup = PickupWatcher(pz, 0.2)
+        self.hw.save_motor_cal("pill1", 0.4)
+        self.assertTrue(self.drv.cup_sensor)
+        self.drv.watch_cup(True)
+        time.sleep(0.3)
+        self.assertIsNone(self.drv.cup_state())            # sitting still
+
+        real_run = self.hw.run_motor
+
+        def run(motor, secs, reverse=False):               # motor shake + pill landing
+            pz.bumping = True
+            real_run(motor, secs, reverse)
+            pz.bumping = False
+        self.hw.run_motor = run
+        try:
+            self.drv.dispense_one(config.PILLS[0])
+        finally:
+            self.hw.run_motor = real_run
+        time.sleep(0.3)
+        self.assertIsNone(self.drv.cup_state())            # the dispense isn't a pickup
+
+        pz.bumping = True                                  # someone lifts the cup
+        time.sleep(0.3)
+        pz.bumping = False
+        self.assertEqual(self.drv.cup_state(), "empty")
+        self.assertIsNone(self.drv.cup_state())            # reported once
+
+        self.drv.watch_cup(False)                          # no doses waiting: deaf
+        pz.bumping = True
+        time.sleep(0.3)
+        pz.bumping = False
+        self.assertIsNone(self.drv.cup_state())
+
     def test_button_calls_handler(self):
         hits = []
         self.drv.on_button = lambda: hits.append(1)
