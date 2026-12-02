@@ -211,54 +211,45 @@ That one is for half a turn per pill. Then run `tune centre` again.
 
 ---
 
-## Step 6: Wire the piezo film (breadboard only)
+## Step 6: Piezo sensor (breadboard + GND rail)
 
-The film goes straight to a Pi pin. No chip, no extra board: **2 resistors and 3 wires**.
+Parts: the **piezo sensor** (flexible strip with 2 metal legs), **2 x 1 MΩ** resistors (brown-black-green), jumper wires. **Never solder onto the sensor**: push female jumper ends onto its two legs.
 
-Parts: the **piezo film** (the flexible plastic strip with two pins, e.g. LDT0-028K), **1 x 1 MΩ** (brown-black-green), **1 x 100 kΩ** (brown-black-yellow), jumper wires. Optional: **2 x 1N4148** diodes. A round brass **piezo disc** wires up exactly the same way (red = lead 1, black = lead 2).
+Pick three empty rows on the breadboard, all on the same side of the middle gap, and tape-label them **S**, **G** and **PI**. (The holes a–e in one numbered row are connected to each other.)
 
-> **Never solder onto the film.** Heat ruins its plastic layer. Push female jumper wires onto its two pins, or plug the pins straight into the breadboard.
+| Wire from | To |
+|-----------|----|
+| Sensor leg 1 (male end of its jumper) | row **S** |
+| Sensor leg 2 (male end of its jumper) | row **G** |
+| 1 MΩ resistor #1 | row **S** → row **G** |
+| 1 MΩ resistor #2 | row **S** → row **PI** |
+| row **G** | **GND rail** (blue line) |
+| row **PI** | Pi **physical 29** (GPIO5) |
 
-Pick one empty breadboard column and tape-label it **P**.
+Either sensor leg can go in S or G. **Nothing goes to the 5V rail**, and **nothing goes from row S straight to the Pi**: resistor #2 protects the Pi's pin from the sensor's voltage spikes. A 100 kΩ works as resistor #2 too (anything from 100 kΩ to 1 MΩ; never less).
 
-| Part | From | To |
-|------|------|----|
-| piezo film, lead 1 | **P** | |
-| piezo film, lead 2 | Pi **physical 30** (GND) | |
-| 1 MΩ | **P** | Pi **physical 30** (GND) |
-| 100 kΩ | **P** | Pi **physical 29** (GPIO5) |
-
-Two things go to pin 30, so run one jumper from pin 30 to an empty column, tape it **G**, and put film lead 2 and the 1 MΩ there.
-
-Either film lead can go either way round: the two pins are just the two sides of the film. To find the Pi pins, hold the Pi with the header along the top and the USB ports on the right: **pin 30** is in the top (edge) row, **15th from the left**, and **pin 29** is right below it.
-
-```
-  film lead 1 ──┬──────────── P ── 100 kΩ ──► Pi pin 29 (GPIO5)
-                │             │
-             [ film ]       1 MΩ
-                │             │
-  film lead 2 ──┴─────────────┴─────────────► Pi pin 30 (GND)
-```
-
-**Why it's safe:** a hard tap on the film can spike to tens of volts. The **100 kΩ** limits that to a tiny current the Pi's pin protects itself from, and the **1 MΩ** drains the charge so the pin idles at 0 V. Never connect the film to a Pi pin without the 100 kΩ. The film itself can't be damaged by this.
-
-**Extra protection (optional):** if you have the two 1N4148 diodes, add them on the Pi side of the 100 kΩ (the column going to pin 29, call it **IN**):
-- diode 1: plain end on **IN**, striped end on **3.3 V** (Pi physical 1)
-- diode 2: plain end on **GND**, striped end on **IN**
-
-**Sensitivity is set by the 1 MΩ:** smaller (470 kΩ) = less sensitive, bigger (2.2 MΩ) = more sensitive.
-
----
-
-## Step 7: Test the sensor
+Pin 29: hold the Pi with the header along the top and the USB ports on the right; it's the **bottom row, 15th from the left**. See [pi3-pinout.webp](pi3-pinout.webp) (GPIO5).
 
 ```bash
 python3 tools/hw_test.py piezo -s 20
 ```
 
-**Pass:** it says the pin is **LOW (good)**. Leave the film loose on the table: sitting still, nothing prints. Flick it or bend it slightly with a finger: `HIT` and a few pulses. If it's always HIGH, check the 1 MΩ goes to GND.
+**Pass:** says the pin is **LOW (good)**. Sensor still: nothing prints. Bend or flick the sensor with a finger: `HIT`.
 
-A film makes its signal when it **bends**. Tapping it while it lies flat on a hard table may give nothing while bending it gives HITs: that's normal, and it's why step 8 mounts it so it can flex.
+---
+
+## Step 7: If the sensor doesn't react
+
+| Check | How |
+|-------|-----|
+| Always **HIGH** | resistor #1 isn't reaching row G, or row G isn't on the GND rail |
+| No `HIT` when bent | sensor jumpers loose on its legs, or the male ends not in rows S and G |
+| `HIT` only when bent, not when tapped flat | normal: the sensor signals when it **bends**. Step 8 mounts it so it can flex |
+| Misses pills / pickups later | swap resistor #1 for **2.2 MΩ** (more sensitive) |
+| Reacts to everything later | swap resistor #1 for **470 kΩ** (less sensitive) |
+| "pin in use" error | the app is running: `sudo systemctl stop pill-dispenser` |
+
+Power off before moving any wire: `sudo shutdown now`.
 
 ## Step 8: Fit the piezo film under the pill bowl
 
@@ -354,8 +345,8 @@ Open the app on your phone. The yellow **SIM** badge is gone, and *Dispense Now*
 | LEFT motor IA / IB | 12 / 37 | 18 / 26 |
 | CENTRE motor IA / IB | 7 / 26 | 4 / 7 |
 | RIGHT motor IA / IB (SINGLE board, channel B) | 24 / 21 | 8 / 9 |
-| Piezo film (through 100 kΩ) | 29 | 5 |
-| Piezo film GND (and 1 MΩ) | 30 | – |
+| Piezo sensor (through resistor #2) | 29 | 5 |
+| Piezo sensor GND | GND rail | – |
 
 Motor pins are also in `config.py`. Optional extras for later, all off by default in `config.py`: speaker (GPIO16), "I took it" button (GPIO14), LCD (`hw_test.py lcd`).
 
