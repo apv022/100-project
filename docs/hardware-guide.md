@@ -215,7 +215,9 @@ That one is for half a turn per pill. Then run `tune centre` again.
 
 The film goes straight to a Pi pin. No chip, no extra board: **2 resistors and 3 wires**.
 
-Parts: the **piezo film**, **1 x 1 MΩ** (brown-black-green), **1 x 100 kΩ** (brown-black-yellow). Optional: **2 x 1N4148** diodes.
+Parts: the **piezo film** (the flexible plastic strip with two pins, e.g. LDT0-028K), **1 x 1 MΩ** (brown-black-green), **1 x 100 kΩ** (brown-black-yellow), jumper wires. Optional: **2 x 1N4148** diodes. A round brass **piezo disc** wires up exactly the same way (red = lead 1, black = lead 2).
+
+> **Never solder onto the film.** Heat ruins its plastic layer. Push female jumper wires onto its two pins, or plug the pins straight into the breadboard.
 
 Pick one empty breadboard column and tape-label it **P**.
 
@@ -228,7 +230,7 @@ Pick one empty breadboard column and tape-label it **P**.
 
 Two things go to pin 30, so run one jumper from pin 30 to an empty column, tape it **G**, and put film lead 2 and the 1 MΩ there.
 
-Either film lead can go either way round. Pins 29 and 30 sit side by side on the header's outer end: 29 on the inner row, 30 on the edge row.
+Either film lead can go either way round: the two pins are just the two sides of the film. To find the Pi pins, hold the Pi with the header along the top and the USB ports on the right: **pin 30** is in the top (edge) row, **15th from the left**, and **pin 29** is right below it.
 
 ```
   film lead 1 ──┬──────────── P ── 100 kΩ ──► Pi pin 29 (GPIO5)
@@ -254,20 +256,26 @@ Either film lead can go either way round. Pins 29 and 30 sit side by side on the
 python3 tools/hw_test.py piezo -s 20
 ```
 
-**Pass:** it says the pin is **LOW (good)**. Lay the film flat on the table: sitting still, nothing prints. Tap it with a finger: `HIT` and a few pulses. If it's always HIGH, check the 1 MΩ goes to GND.
+**Pass:** it says the pin is **LOW (good)**. Leave the film loose on the table: sitting still, nothing prints. Flick it or bend it slightly with a finger: `HIT` and a few pulses. If it's always HIGH, check the 1 MΩ goes to GND.
+
+A film makes its signal when it **bends**. Tapping it while it lies flat on a hard table may give nothing while bending it gives HITs: that's normal, and it's why step 8 mounts it so it can flex.
 
 ## Step 8: Fit the piezo film under the pill bowl
 
 1. **Power off.** The leads are already wired in step 6. Make them long enough to reach the bowl, or extend them with jumper wires.
-2. Fix the film flat **at the bottom of the pill compartment / bowl, where pills land**, with double-sided tape. Pills should hit it directly or hit a thin plate resting on it.
-3. Cushion the bowl from the frame with foam or rubber, so motor shake doesn't reach the film.
-4. Keep the film's wires away from the motor wires, and tape them down so they don't flap.
+2. Mount the film **where pills land**, so it can bend: tape down **only the end with the pins**, and let the rest lie over a small gap or a piece of soft foam. A film taped flat to a hard surface barely reacts to a light pill.
+3. **For pickups:** the cup should rest on the film (or on a thin plate on it) with foam underneath. Lifting the cup releases the weight and the film flexes back. One film can do both jobs if the pills land in the cup and the cup sits on the film.
+4. Cushion the bowl from the frame with foam or rubber, so motor shake doesn't reach the film.
+5. Keep the film's wires away from the motor wires, and tape them down so they don't flap.
 
 ```bash
 python3 tools/hw_test.py piezo
 ```
 
 **Pass:** drop a dummy pill into the bowl and you see `HIT`. Tap the table near the bowl and compare. Sitting still, there should be no HITs.
+
+- **Pills don't register:** give the film more room to bend, or swap the 1 MΩ for 2.2 MΩ.
+- **It reacts to everything:** swap the 1 MΩ for 470 kΩ, and add more foam under the bowl.
 
 ---
 
