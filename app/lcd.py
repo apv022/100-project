@@ -84,11 +84,11 @@ class I2cLcd(_Hd44780):
         if bus is None:
             from .piezo import PiezoError, _smbus
             try:
-                bus = _smbus()(1)
+                bus = _smbus()(config.LCD_I2C_BUS)
             except PiezoError as e:
                 raise LcdError(str(e))
             except Exception as e:
-                raise LcdError(f"I2C bus 1 not available ({e}). Turn on I2C: sudo raspi-config nonint do_i2c 0")
+                raise LcdError(f"I2C bus {config.LCD_I2C_BUS} not available ({e}). See guide step 12.")
         self.bus = bus
         self.light = self.LIGHT
         self.addr = addr or config.LCD_I2C_ADDR or find(bus)

@@ -54,6 +54,8 @@ BUTTON_PIN = None         # "I took it" button to GND on e.g. 14
 #   "gpio" LCD pins straight to the Pi, LCD_PINS below (physical 11, 13, 15, 16, 18, 22).
 LCD_TYPE = "i2c"
 LCD_I2C_ADDR = None       # None = find it (0x27 or 0x3F); `hw_test.py lcd-scan` shows it
+LCD_I2C_BUS = 1           # 1 = the Pi's own I2C on physical 3/5. 3 = software I2C on any two free pins
+                          # (guide step 12, "LCD on other pins"), e.g. physical 16/18 (GPIO23/24)
 LCD_PINS = {"rs": 17, "e": 27, "d4": 22, "d5": 23, "d6": 24, "d7": 25}
 MOTOR_SOFTSTART = 0.25    # seconds to ramp a motor up: easier on the Pi's 5 V supply
 MOTOR_MAX_SECONDS = 6     # safety cap on one dispense move

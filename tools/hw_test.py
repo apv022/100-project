@@ -509,15 +509,17 @@ def t_lcd(args):
 
 
 def t_lcd_scan(args):
-    """List every I2C device on bus 1 (the LCD backpack is usually 27 or 3F)."""
+    """List every I2C device on the LCD's bus (the LCD backpack is usually 27 or 3F)."""
     from app.lcd import I2C_ADDRESSES
     from app.piezo import PiezoError, _smbus
     try:
-        bus = _smbus()(1)
+        bus = _smbus()(config.LCD_I2C_BUS)
     except PiezoError as e:
         sys.exit(str(e))
     except Exception as e:
-        sys.exit(f"I2C bus 1 not available ({e}). Turn I2C on: sudo raspi-config nonint do_i2c 0, then reboot.")
+        sys.exit(f"I2C bus {config.LCD_I2C_BUS} not available ({e}). Check the I2C line in "
+                 "/boot/firmware/config.txt (guide step 12), then reboot.")
+    print(f"Scanning I2C bus {config.LCD_I2C_BUS}...")
     found = []
     for a in range(0x03, 0x78):
         try:
@@ -527,7 +529,7 @@ def t_lcd_scan(args):
             pass
     bus.close()
     if not found:
-        sys.exit("Nothing on the I2C bus. Check: GND, VCC on the 5V rail, SDA on physical 3, SCL on physical 5 "
+        sys.exit("Nothing on the I2C bus. Check: GND, VCC on the 5V rail, SDA and SCL on the right pins "
                  "(often swapped).")
     for a in found:
         print(f"  0x{a:02X}" + ("  <- LCD backpack" if a in I2C_ADDRESSES else ""))

@@ -362,6 +362,28 @@ sudo reboot
 
 > SDA and SCL are the wires most often swapped. If the scan below finds nothing, swap them.
 
+### LCD on other pins (if physical 3/5 are taken)
+
+Linux can run I2C in software on any two free pins. This uses **physical 16 (GPIO23) for SDA** and **physical 18 (GPIO24) for SCL**: top row, 8th and 9th from left.
+
+```bash
+echo "dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=23,i2c_gpio_scl=24" | sudo tee -a /boot/firmware/config.txt
+```
+```bash
+sudo reboot
+```
+
+Set `LCD_I2C_BUS = 3` in `config.py`, and wire:
+
+| Wire from | To |
+|-----------|----|
+| LCD board **GND** | **GND rail** |
+| LCD board **VCC** | **5V rail** |
+| LCD board **SDA** | Pi **physical 16** (GPIO23): top row, 8th from left |
+| LCD board **SCL** | Pi **physical 18** (GPIO24): top row, 9th from left |
+
+The tests below are the same.
+
 **Test** (stop the app first: `sudo systemctl stop pill-dispenser`):
 
 ```bash
@@ -459,7 +481,7 @@ The app uses it only with the real hardware (`PILL_DRIVER=gpio`, step 11). Resta
 | RIGHT motor IA / IB (SINGLE board, channel B) | 24 / 21 | 8 / 9 |
 | Piezo sensor (through resistor #2) | 29 | 5 |
 | Piezo sensor GND | GND rail | – |
-| LCD I2C board SDA / SCL | 3 / 5 | 2 / 3 |
+| LCD I2C board SDA / SCL | 3 / 5 (or 16 / 18 with `LCD_I2C_BUS = 3`) | 2 / 3 (or 23 / 24) |
 | LCD I2C board VCC / GND | 5V rail / GND rail | – |
 | Buzzer I/O | 31 | 6 |
 | Buzzer VCC | 1 (3.3 V) | – |
