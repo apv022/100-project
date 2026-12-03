@@ -17,7 +17,10 @@ Stop the app first (it may own the pins):  sudo systemctl stop pill-dispenser
   python3 tools/hw_test.py pickup-calibrate    amplifier wiring only: learn "still" vs "picked up"; --set 0.25 sets it
   python3 tools/hw_test.py pickup              watch for pickups exactly the way the app does
 
-Optional extras (not in the current build): speaker, button, lcd.
+  python3 tools/hw_test.py lcd-pins            LCD wiring check, one signal at a time, with the Fluke
+  python3 tools/hw_test.py lcd                 LCD text, pattern and clock test
+
+Optional extras (not in the current build): speaker, button.
 Run with the system python3 (not the app's venv). Ctrl+C stops any test.
 """
 import argparse
@@ -465,53 +468,51 @@ def t_button(args):
         b.close()
 
 
-class Lcd:
-    """Minimal HD44780 16x2 driver, 4-bit mode, write-only (RW tied to GND)."""
-
-    def __init__(self, pins):
-        from gpiozero import DigitalOutputDevice
-        self.p = {k: DigitalOutputDevice(v) for k, v in pins.items()}
-        time.sleep(0.05)
-        for nib in (0x3, 0x3, 0x3, 0x2):
-            self._nibble(nib)
-            time.sleep(0.005)
-        for cmd in (0x28, 0x0C, 0x06):
-            self._byte(cmd, 0)
-        self._byte(0x01, 0)
-        time.sleep(0.002)
-
-    def _nibble(self, n):
-        for i, k in enumerate(("d4", "d5", "d6", "d7")):
-            self.p[k].value = (n >> i) & 1
-        self.p["e"].on()
-        time.sleep(0.000001)
-        self.p["e"].off()
-        time.sleep(0.0001)
-
-    def _byte(self, b, rs):
-        self.p["rs"].value = rs
-        self._nibble(b >> 4)
-        self._nibble(b & 0x0F)
-
-    def write(self, line, text):
-        self._byte(0x80 | (0x40 if line else 0x00), 0)
-        for ch in text[:16].ljust(16):
-            self._byte(ord(ch) if ord(ch) < 128 else ord("?"), 1)
-
-    def close(self):
-        for d in self.p.values():
-            d.close()
+LCD_PIN_NUMBERS = {"rs": 4, "e": 6, "d4": 11, "d5": 12, "d6": 13, "d7": 14}   # LCD's own pin numbers
 
 
 def t_lcd(args):
-    lcd = Lcd(config.LCD_PINS)
+    from app.lcd import Lcd
+    lcd = Lcd()
     try:
         lcd.write(0, "Pill dispenser")
-        lcd.write(1, time.strftime("LCD OK  %H:%M:%S"))
-        print("The LCD should show 'Pill dispenser' / 'LCD OK'. Blank: turn the contrast pot.")
-        time.sleep(args.seconds)
+        lcd.write(1, "LCD OK")
+        print("The LCD should show:  'Pill dispenser' / 'LCD OK'")
+        input("Press Enter for the pattern test. ")
+        lcd.write(0, "0123456789ABCDEF")
+        lcd.write(1, "abcdefghijklmnop")
+        print("Now it should show:   '0123456789ABCDEF' / 'abcdefghijklmnop'")
+        print("Wrong or jumbled letters: two data wires are swapped -> run: python3 tools/hw_test.py lcd-pins")
+        end = time.monotonic() + args.seconds
+        while time.monotonic() < end:
+            lcd.write(1, time.strftime("Clock  %H:%M:%S"))
+            time.sleep(1)
+        print("Line 2 should have counted up the clock every second.")
+    except KeyboardInterrupt:
+        pass
     finally:
         lcd.close()
+
+
+def t_lcd_pins(args):
+    """Turn each LCD signal on one at a time so it can be checked with the Fluke."""
+    from gpiozero import DigitalOutputDevice
+    pins = {k: DigitalOutputDevice(v) for k, v in config.LCD_PINS.items()}
+    print("Fluke on V, black probe on the GND rail. Red probe on the LCD pin named below.")
+    print("It should read about 3.3 V. Then check a NEIGHBOURING LCD pin reads 0 V.\n")
+    try:
+        for name, gpio in config.LCD_PINS.items():
+            for d in pins.values():
+                d.off()
+            pins[name].on()
+            input(f"  {name.upper():3s} = LCD pin {LCD_PIN_NUMBERS[name]:2d} (from GPIO{gpio:<2d}) is ON. "
+                  "Measure, then press Enter. ")
+        print("\nAll 6 read 3.3 V on the right LCD pin: wiring is right. Now run: python3 tools/hw_test.py lcd")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for d in pins.values():
+            d.close()
 
 
 def main(argv=None):
@@ -550,6 +551,7 @@ def main(argv=None):
     sub.add_parser("speaker")
     for name, default in (("button", 20.0), ("lcd", 10.0)):
         sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)
+    sub.add_parser("lcd-pins")
     args = ap.parse_args(argv)
     i2c_only = not DIGITAL and args.test in ("piezo", "pickup", "pickup-calibrate")
     if args.test != "show" and not i2c_only:
@@ -558,7 +560,7 @@ def main(argv=None):
      "tune": t_tune, "show": t_show,
      "piezo": t_piezo, "piezo-calibrate": t_piezo_calibrate, "dispense": t_dispense,
      "pickup-calibrate": t_pickup_calibrate, "pickup": t_pickup,
-     "speaker": t_speaker, "button": t_button, "lcd": t_lcd}[args.test](args)
+     "speaker": t_speaker, "button": t_button, "lcd": t_lcd, "lcd-pins": t_lcd_pins}[args.test](args)
 
 
 if __name__ == "__main__":

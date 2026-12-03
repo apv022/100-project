@@ -210,3 +210,41 @@ class DoseAlertTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LcdTest(unittest.TestCase):
+    """The LCD driver sends the right bytes, checked with fake pins."""
+
+    def test_writes_text_in_4bit_nibbles(self):
+        from app.lcd import Lcd
+        sent = []
+
+        class Pin:
+            def __init__(self, n):
+                self.n, self.value = n, 0
+
+            def on(self):
+                if self.n == "e":   # latch: record RS + the 4 data bits on each E pulse
+                    bits = sum(pins[k].value << i for i, k in enumerate(("d4", "d5", "d6", "d7")))
+                    sent.append((pins["rs"].value, bits))
+
+            def off(self):
+                pass
+
+            def close(self):
+                pass
+        pins = {}
+
+        def device(gpio):
+            name = {v: k for k, v in config.LCD_PINS.items()}[gpio]
+            pins[name] = Pin(name)
+            return pins[name]
+        lcd = Lcd(device=device)
+        self.assertEqual(sent[:4], [(0, 3), (0, 3), (0, 3), (0, 2)])   # 4-bit reset sequence
+        sent.clear()
+        lcd.write(1, "Hi")
+        data = [(sent[i][1] << 4) | sent[i + 1][1] for i in range(0, len(sent), 2)]
+        self.assertEqual(data[0], 0xC0)                                # line 2
+        self.assertEqual(bytes(data[1:3]), b"Hi")
+        self.assertEqual(len(data), 17)                                # padded to 16 chars
+        self.assertTrue(all(rs == 1 for rs, _ in sent[2:]))

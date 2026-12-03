@@ -336,6 +336,74 @@ Open the app on your phone. The yellow **SIM** badge is gone, and *Dispense Now*
 
 ---
 
+## Step 12: LCD on the front (1602A)
+
+The screen is a **1602A Ver5.5**: 16 characters x 2 lines, HD44780-type controller, blue backlight, **5 V version** (the U3, C2 and C3 spots on the back are empty, so it has no 3.3 V converter). It already has a backlight resistor on board (R8, marked 101 = 100 Ω), so the backlight goes straight to 5 V. It uses the **existing breadboard rails** and 6 Pi pins; nothing new to buy.
+
+### 12a. Solder the header
+
+1. Push the **short ends** of a 16-pin male header into the 16 holes along the top edge, **from the back** (the side with the two black blobs). The plastic strip sits on the back.
+2. Solder each pin on the **front**, where the labels GND … BLK are printed. Long pins now point out the back, so the screen can face out of the dispenser's front with its wires behind.
+3. Solder **all 16** (D0–D3 aren't used, but they hold the header firm). Each joint should be a shiny little cone; no blob joining two pins.
+
+### 12b. Wire it
+
+Female ends of jumper wires go onto the LCD's header pins. Pins are counted **1 = GND** (left on the front) to **16 = BLK**.
+
+| Wire from | To |
+|-----------|----|
+| LCD **1 GND** | GND rail |
+| LCD **2 VDD** | 5V rail |
+| LCD **3 VO** (contrast) | GND rail |
+| LCD **4 RS** | Pi **physical 11** (GPIO17) |
+| LCD **5 RW** | GND rail |
+| LCD **6 E** | Pi **physical 13** (GPIO27) |
+| LCD **7–10 D0–D3** | nothing |
+| LCD **11 D4** | Pi **physical 15** (GPIO22) |
+| LCD **12 D5** | Pi **physical 16** (GPIO23) |
+| LCD **13 D6** | Pi **physical 18** (GPIO24) |
+| LCD **14 D7** | Pi **physical 22** (GPIO25) |
+| LCD **15 BLA** (backlight +) | 5V rail |
+| LCD **16 BLK** (backlight −) | GND rail |
+
+Four LCD pins go to the GND rail and two to the 5V rail: use separate holes along each line.
+
+> **RW must go to GND.** That keeps the LCD in "listen only" mode, so it can never push its 5 V back into the Pi's 3.3 V pins. The Pi's 3.3 V signals are enough for the LCD to read.
+
+**Contrast without a knob:** VO straight to GND gives full contrast, which is normally readable on a 5 V screen. If the text is hard to read because the whole screen is too dark, put a resistor between VO and the GND rail instead of the wire: start with 1 kΩ, go up (2.2 kΩ, 4.7 kΩ) for lighter.
+
+### 12c. Test it
+
+Stop the app first: `sudo systemctl stop pill-dispenser`.
+
+1. **Power only:** with the Pi on and no test running, the backlight is on and the **top row shows 16 dark boxes**. That means power and contrast are right.
+2. **Wiring check** with the Fluke (V, black probe on the GND rail). It turns on one signal at a time and tells you which LCD pin should read 3.3 V:
+
+```bash
+python3 tools/hw_test.py lcd-pins
+```
+
+3. **Text test:**
+
+```bash
+python3 tools/hw_test.py lcd
+```
+
+**Pass:** "Pill dispenser / LCD OK", then press Enter: "0123456789ABCDEF / abcdefghijklmnop", then a clock counting on line 2.
+
+### If the LCD doesn't work
+
+| What you see | Fix |
+|--------------|-----|
+| No backlight | BLA to 5V rail, BLK to GND rail |
+| Backlight, but no boxes at power-on | VO isn't on the GND rail, or VDD/GND not wired |
+| Boxes stay after the test runs | RS or E wrong (run `lcd-pins`), or RW not on GND |
+| Wrong / jumbled letters | two of D4–D7 swapped: run `lcd-pins` |
+| Text very faint or screen all dark | contrast: see the resistor tip in 12b |
+| "pin in use" error | `sudo systemctl stop pill-dispenser` |
+
+---
+
 ## Pin summary
 
 | What | Physical pin | GPIO |
@@ -347,8 +415,11 @@ Open the app on your phone. The yellow **SIM** badge is gone, and *Dispense Now*
 | RIGHT motor IA / IB (SINGLE board, channel B) | 24 / 21 | 8 / 9 |
 | Piezo sensor (through resistor #2) | 29 | 5 |
 | Piezo sensor GND | GND rail | – |
+| LCD RS / E | 11 / 13 | 17 / 27 |
+| LCD D4 / D5 / D6 / D7 | 15 / 16 / 18 / 22 | 22 / 23 / 24 / 25 |
+| LCD VDD + backlight / GND, VO, RW | 5V rail / GND rail | – |
 
-Motor pins are also in `config.py`. Optional extras for later, all off by default in `config.py`: speaker (GPIO16), "I took it" button (GPIO14), LCD (`hw_test.py lcd`).
+Motor pins are also in `config.py`. Optional extras for later, all off by default in `config.py`: speaker (GPIO16), "I took it" button (GPIO14).
 
 ---
 

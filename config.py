@@ -46,6 +46,7 @@ PICKUP_WINDOW = 0.5       # ...within this many seconds = a pickup (one tap or b
 SPEAKER_PIN = None        # passive piezo speaker on e.g. 16
 SPEAKER_FREQ = 4000
 BUTTON_PIN = None         # "I took it" button to GND on e.g. 14
+# 16x2 LCD (1602A) on the front, 4-bit mode: physical pins 11, 13, 15, 16, 18, 22. Guide step 12.
 LCD_PINS = {"rs": 17, "e": 27, "d4": 22, "d5": 23, "d6": 24, "d7": 25}
 MOTOR_SOFTSTART = 0.25    # seconds to ramp a motor up: easier on the Pi's 5 V supply
 MOTOR_MAX_SECONDS = 6     # safety cap on one dispense move
