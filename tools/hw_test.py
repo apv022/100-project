@@ -17,10 +17,13 @@ Stop the app first (it may own the pins):  sudo systemctl stop pill-dispenser
   python3 tools/hw_test.py pickup-calibrate    amplifier wiring only: learn "still" vs "picked up"; --set 0.25 sets it
   python3 tools/hw_test.py pickup              watch for pickups exactly the way the app does
 
-  python3 tools/hw_test.py lcd-pins            LCD wiring check, one signal at a time, with the Fluke
+  python3 tools/hw_test.py lcd-scan            find the LCD's I2C backpack (address 27 or 3F)
+  python3 tools/hw_test.py lcd-pins            LCD without backpack: wiring check, one signal at a time, with the Fluke
   python3 tools/hw_test.py lcd                 LCD text, pattern and clock test
 
-Optional extras (not in the current build): speaker, button.
+  python3 tools/hw_test.py speaker             buzzer: plays every beep pattern
+
+Optional extra (not in the current build): button.
 Run with the system python3 (not the app's venv). Ctrl+C stops any test.
 """
 import argparse
@@ -439,11 +442,14 @@ def t_speaker(args):
     if config.SPEAKER_PIN is None:
         sys.exit("No speaker fitted (SPEAKER_PIN is None in config.py).")
     s = make_speaker()
+    print(f"Buzzer on GPIO{config.SPEAKER_PIN} ({config.SPEAKER_KIND}). It should be QUIET now.")
     try:
         for pattern in ("test", "dose", "reminder", "error", "alarm"):
             print("pattern:", pattern)
             play(s, pattern)
             time.sleep(0.6)
+        print("Beeped each time and quiet in between: done. Buzzes nonstop: I/O wire on the wrong pin,\n"
+              "or VCC on 5 V instead of 3.3 V. Only clicks: it's a passive one, set SPEAKER_KIND = \"passive\".")
     finally:
         s.close()
 
@@ -472,8 +478,13 @@ LCD_PIN_NUMBERS = {"rs": 4, "e": 6, "d4": 11, "d5": 12, "d6": 13, "d7": 14}   # 
 
 
 def t_lcd(args):
-    from app.lcd import Lcd
-    lcd = Lcd()
+    from app.lcd import LcdError, open_lcd
+    try:
+        lcd = open_lcd()
+    except LcdError as e:
+        sys.exit(f"LCD problem: {e}")
+    if config.LCD_TYPE != "gpio":
+        print(f"LCD found at I2C address 0x{lcd.addr:02X}.")
     try:
         lcd.write(0, "Pill dispenser")
         lcd.write(1, "LCD OK")
@@ -482,7 +493,10 @@ def t_lcd(args):
         lcd.write(0, "0123456789ABCDEF")
         lcd.write(1, "abcdefghijklmnop")
         print("Now it should show:   '0123456789ABCDEF' / 'abcdefghijklmnop'")
-        print("Wrong or jumbled letters: two data wires are swapped -> run: python3 tools/hw_test.py lcd-pins")
+        if config.LCD_TYPE == "gpio":
+            print("Wrong or jumbled letters: two data wires are swapped -> run: python3 tools/hw_test.py lcd-pins")
+        else:
+            print("Nothing visible: turn the blue knob on the back with a small screwdriver.")
         end = time.monotonic() + args.seconds
         while time.monotonic() < end:
             lcd.write(1, time.strftime("Clock  %H:%M:%S"))
@@ -492,6 +506,35 @@ def t_lcd(args):
         pass
     finally:
         lcd.close()
+
+
+def t_lcd_scan(args):
+    """List every I2C device on bus 1 (the LCD backpack is usually 27 or 3F)."""
+    from app.lcd import I2C_ADDRESSES
+    from app.piezo import PiezoError, _smbus
+    try:
+        bus = _smbus()(1)
+    except PiezoError as e:
+        sys.exit(str(e))
+    except Exception as e:
+        sys.exit(f"I2C bus 1 not available ({e}). Turn I2C on: sudo raspi-config nonint do_i2c 0, then reboot.")
+    found = []
+    for a in range(0x03, 0x78):
+        try:
+            bus.read_byte(a)
+            found.append(a)
+        except OSError:
+            pass
+    bus.close()
+    if not found:
+        sys.exit("Nothing on the I2C bus. Check: GND, VCC on the 5V rail, SDA on physical 3, SCL on physical 5 "
+                 "(often swapped).")
+    for a in found:
+        print(f"  0x{a:02X}" + ("  <- LCD backpack" if a in I2C_ADDRESSES else ""))
+    if not set(found) & set(I2C_ADDRESSES):
+        print(f"Not at 0x27 or 0x3F: put LCD_I2C_ADDR = 0x{found[0]:02X} in config.py")
+    else:
+        print("Found the LCD. Next: python3 tools/hw_test.py lcd")
 
 
 def t_lcd_pins(args):
@@ -552,15 +595,17 @@ def main(argv=None):
     for name, default in (("button", 20.0), ("lcd", 10.0)):
         sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)
     sub.add_parser("lcd-pins")
+    sub.add_parser("lcd-scan")
     args = ap.parse_args(argv)
-    i2c_only = not DIGITAL and args.test in ("piezo", "pickup", "pickup-calibrate")
+    i2c_only = (not DIGITAL and args.test in ("piezo", "pickup", "pickup-calibrate")) or args.test == "lcd-scan" \
+        or (args.test == "lcd" and config.LCD_TYPE != "gpio")
     if args.test != "show" and not i2c_only:
         need_gpiozero()
     {"motor": t_motor, "motors": t_motors, "calibrate": t_calibrate, "step": t_step,
      "tune": t_tune, "show": t_show,
      "piezo": t_piezo, "piezo-calibrate": t_piezo_calibrate, "dispense": t_dispense,
      "pickup-calibrate": t_pickup_calibrate, "pickup": t_pickup,
-     "speaker": t_speaker, "button": t_button, "lcd": t_lcd, "lcd-pins": t_lcd_pins}[args.test](args)
+     "speaker": t_speaker, "button": t_button, "lcd": t_lcd, "lcd-pins": t_lcd_pins, "lcd-scan": t_lcd_scan}[args.test](args)
 
 
 if __name__ == "__main__":

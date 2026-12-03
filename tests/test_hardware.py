@@ -176,6 +176,20 @@ class GpioDriverTest(unittest.TestCase):
         time.sleep(0.1)
         self.assertEqual(self.drv.cup_state(), "empty")
 
+    def test_active_low_buzzer(self):
+        self.assertEqual((config.SPEAKER_PIN, config.SPEAKER_KIND, config.SPEAKER_ACTIVE_LOW), (6, "active", True))
+        pin = Device.pin_factory.pin(config.SPEAKER_PIN)
+        self.assertEqual(pin.state, 1)                     # quiet = HIGH for the MH-FMD
+        seen = []
+        real_sleep = self.hw.time.sleep
+        self.hw.time.sleep = lambda s: seen.append(pin.state)
+        try:
+            self.hw.play(self.drv.speaker, "test")
+        finally:
+            self.hw.time.sleep = real_sleep
+        self.assertIn(0, seen)                             # LOW while beeping
+        self.assertEqual(pin.state, 1)                     # quiet again afterwards
+
     def test_button_calls_handler(self):
         hits = []
         self.drv.on_button = lambda: hits.append(1)
@@ -216,7 +230,7 @@ class LcdTest(unittest.TestCase):
     """The LCD driver sends the right bytes, checked with fake pins."""
 
     def test_writes_text_in_4bit_nibbles(self):
-        from app.lcd import Lcd
+        from app.lcd import GpioLcd as Lcd
         sent = []
 
         class Pin:
@@ -248,3 +262,31 @@ class LcdTest(unittest.TestCase):
         self.assertEqual(bytes(data[1:3]), b"Hi")
         self.assertEqual(len(data), 17)                                # padded to 16 chars
         self.assertTrue(all(rs == 1 for rs, _ in sent[2:]))
+
+    def test_i2c_backpack(self):
+        from app.lcd import I2cLcd
+
+        class Bus:
+            def __init__(self):
+                self.out = []
+
+            def read_byte(self, addr):
+                if addr != 0x3F:
+                    raise OSError("no answer")
+
+            def write_byte(self, addr, v):
+                self.out.append((addr, v))
+
+            def close(self):
+                pass
+        bus = Bus()
+        lcd = I2cLcd(bus=bus)
+        self.assertEqual(lcd.addr, 0x3F)                    # found it
+        self.assertTrue(all(v & 0x08 for _, v in bus.out))  # backlight stays on
+        bus.out.clear()
+        lcd.write(0, "A")
+        latched = [v for _, v in bus.out if v & 0x04]       # E high = nibble read by the LCD
+        data = [((latched[i] >> 4) << 4) | (latched[i + 1] >> 4) for i in range(0, len(latched), 2)]
+        self.assertEqual(data[0], 0x80)                     # line 1
+        self.assertEqual(data[1], ord("A"))
+        self.assertTrue(latched[2] & 0x01 and not latched[0] & 0x01)   # RS: text vs command

@@ -117,8 +117,12 @@ def run_motor(motor, seconds, reverse=False):
 def make_speaker():
     if config.SPEAKER_PIN is None:
         return None
+    high = not config.SPEAKER_ACTIVE_LOW
+    if config.SPEAKER_KIND == "active":
+        from gpiozero import DigitalOutputDevice
+        return DigitalOutputDevice(config.SPEAKER_PIN, active_high=high, initial_value=False)
     from gpiozero import PWMOutputDevice
-    return PWMOutputDevice(config.SPEAKER_PIN, frequency=config.SPEAKER_FREQ, initial_value=0)
+    return PWMOutputDevice(config.SPEAKER_PIN, active_high=high, frequency=config.SPEAKER_FREQ, initial_value=0)
 
 
 def play(speaker, pattern):
@@ -126,7 +130,7 @@ def play(speaker, pattern):
         return
     for on, off in PATTERNS.get(pattern, PATTERNS["test"]):
         if on:
-            speaker.value = 0.5
+            speaker.value = 1 if config.SPEAKER_KIND == "active" else 0.5
             time.sleep(on)
         speaker.value = 0
         time.sleep(off)

@@ -43,10 +43,17 @@ PICKUP_SETTLE = 3.0       # ignore the sensor this long after each dispense (pil
 PICKUP_MIN_HITS = 3       # this many samples over the pickup threshold...
 PICKUP_WINDOW = 0.5       # ...within this many seconds = a pickup (one tap or bump doesn't count)
 # Optional extras, not part of the current build (None = not fitted):
-SPEAKER_PIN = None        # passive piezo speaker on e.g. 16
+SPEAKER_PIN = 6           # buzzer I/O: GPIO6 = physical 31 (None = no buzzer). Guide step 13.
+SPEAKER_KIND = "active"   # "active": beeps by itself when switched on (MH-FMD, the usual one)
+                          # "passive": only clicks unless the Pi makes the tone (SPEAKER_FREQ)
+SPEAKER_ACTIVE_LOW = True # MH-FMD sounds when its I/O is LOW. GPIO6 is pulled HIGH at boot, so it stays quiet.
 SPEAKER_FREQ = 4000
 BUTTON_PIN = None         # "I took it" button to GND on e.g. 14
-# 16x2 LCD (1602A) on the front, 4-bit mode: physical pins 11, 13, 15, 16, 18, 22. Guide step 12.
+# 16x2 LCD (1602A) on the front, guide step 12:
+#   "i2c"  PCF8574T backpack: SDA = physical 3 (GPIO2), SCL = physical 5 (GPIO3). Needs I2C on.
+#   "gpio" LCD pins straight to the Pi, LCD_PINS below (physical 11, 13, 15, 16, 18, 22).
+LCD_TYPE = "i2c"
+LCD_I2C_ADDR = None       # None = find it (0x27 or 0x3F); `hw_test.py lcd-scan` shows it
 LCD_PINS = {"rs": 17, "e": 27, "d4": 22, "d5": 23, "d6": 24, "d7": 25}
 MOTOR_SOFTSTART = 0.25    # seconds to ramp a motor up: easier on the Pi's 5 V supply
 MOTOR_MAX_SECONDS = 6     # safety cap on one dispense move

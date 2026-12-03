@@ -32,7 +32,7 @@ git pull
 ```
 
 Then `sudo raspi-config`:
-- **Interface Options > I2C > Yes**: only needed for the amplifier version of the sensor (appendix).
+- **Interface Options > I2C > Yes**: the LCD screen (step 12) needs it.
 - **Interface Options > SPI > No**: SPI shares pins with the motors.
 
 Then:
@@ -336,17 +336,59 @@ Open the app on your phone. The yellow **SIM** badge is gone, and *Dispense Now*
 
 ---
 
-## Step 12: LCD on the front (1602A)
+## Step 12: LCD screen (1602A with I2C board)
 
-The screen is a **1602A Ver5.5**: 16 characters x 2 lines, HD44780-type controller, blue backlight, **5 V version** (the U3, C2 and C3 spots on the back are empty, so it has no 3.3 V converter). It already has a backlight resistor on board (R8, marked 101 = 100 Ω), so the backlight goes straight to 5 V. It uses the **existing breadboard rails** and 6 Pi pins; nothing new to buy.
+The screen is a **1602A** 16x2 LCD with a **PCF8574T I2C board** soldered to its 16 pins. That board turns the LCD into **4 wires**: GND, VCC, SDA, SCL. Nothing to solder.
 
-### 12a. Solder the header
+**Once:** turn on I2C (the LCD talks over it), then reboot:
 
-1. Push the **short ends** of a 16-pin male header into the 16 holes along the top edge, **from the back** (the side with the two black blobs). The plastic strip sits on the back.
-2. Solder each pin on the **front**, where the labels GND … BLK are printed. Long pins now point out the back, so the screen can face out of the dispenser's front with its wires behind.
-3. Solder **all 16** (D0–D3 aren't used, but they hold the header firm). Each joint should be a shiny little cone; no blob joining two pins.
+```bash
+sudo raspi-config nonint do_i2c 0
+```
+```bash
+sudo reboot
+```
 
-### 12b. Wire it
+**Power off** (`sudo shutdown now`, unplug), then wire:
+
+| Wire from | To |
+|-----------|----|
+| LCD board **GND** | **GND rail** (blue line) |
+| LCD board **VCC** | **5V rail** (red line). The screen needs 5 V |
+| LCD board **SDA** | Pi **physical 3** (GPIO2): bottom row, 2nd from left |
+| LCD board **SCL** | Pi **physical 5** (GPIO3): bottom row, 3rd from left |
+
+(Pi held with the header along the top and the USB ports on the right; "bottom row" is the inner row.)
+
+> SDA and SCL are the wires most often swapped. If the scan below finds nothing, swap them.
+
+**Test** (stop the app first: `sudo systemctl stop pill-dispenser`):
+
+```bash
+python3 tools/hw_test.py lcd-scan
+```
+
+**Pass:** shows `0x27` (or `0x3F`) `<- LCD backpack`.
+
+```bash
+python3 tools/hw_test.py lcd
+```
+
+**Pass:** "Pill dispenser / LCD OK"; press Enter: "0123456789ABCDEF / abcdefghijklmnop", then a clock on line 2.
+
+### If the LCD doesn't work
+
+| What you see | Fix |
+|--------------|-----|
+| `I2C bus 1 not available` | I2C is off: run the two commands at the top of this step |
+| Scan finds nothing | swap SDA/SCL; check VCC on the **5V** rail and GND on the GND rail |
+| Found at another address | put that number in `config.py`: `LCD_I2C_ADDR = 0x20` (for example) |
+| Backlight on, no letters (or solid boxes) | turn the **blue knob** on the I2C board with a small screwdriver while `lcd` runs |
+| No backlight | the jumper on the I2C board's 2 pins (LED) must be on |
+
+### 12-alt. LCD without the I2C board (6 Pi pins)
+
+Only if your LCD has **no** PCF8574T board on the back. Set `LCD_TYPE = "gpio"` in `config.py`, solder a 16-pin header on (short ends in from the back, solder on the front), and wire:
 
 Female ends of jumper wires go onto the LCD's header pins. Pins are counted **1 = GND** (left on the front) to **16 = BLK**.
 
@@ -370,37 +412,39 @@ Four LCD pins go to the GND rail and two to the 5V rail: use separate holes alon
 
 > **RW must go to GND.** That keeps the LCD in "listen only" mode, so it can never push its 5 V back into the Pi's 3.3 V pins. The Pi's 3.3 V signals are enough for the LCD to read.
 
-**Contrast without a knob:** VO straight to GND gives full contrast, which is normally readable on a 5 V screen. If the text is hard to read because the whole screen is too dark, put a resistor between VO and the GND rail instead of the wire: start with 1 kΩ, go up (2.2 kΩ, 4.7 kΩ) for lighter.
+**Contrast (no knob on this version):** VO straight to GND gives full contrast, which is normally readable on a 5 V screen. If the text is hard to read because the whole screen is too dark, put a resistor between VO and the GND rail instead of the wire: start with 1 kΩ, go up (2.2 kΩ, 4.7 kΩ) for lighter.
 
-### 12c. Test it
+---
 
-Stop the app first: `sudo systemctl stop pill-dispenser`.
+## Step 13: Buzzer (MH-FMD)
 
-1. **Power only:** with the Pi on and no test running, the backlight is on and the **top row shows 16 dark boxes**. That means power and contrast are right.
-2. **Wiring check** with the Fluke (V, black probe on the GND rail). It turns on one signal at a time and tells you which LCD pin should read 3.3 V:
+The **MH-FMD** module (3 pins: **VCC**, **I/O**, **GND**) beeps for doses, reminders, the alarm and errors. It sounds when its I/O pin is **LOW**, so two things matter:
+- **VCC goes to 3.3 V, not 5 V.** On 5 V the Pi can't fully switch it off and it buzzes nonstop.
+- **I/O goes to GPIO6**, which the Pi holds HIGH while booting, so it stays quiet until the app starts.
+
+**Power off**, then wire:
+
+| Wire from | To |
+|-----------|----|
+| Buzzer **VCC** | Pi **physical 1** (3.3 V): bottom row, 1st from left |
+| Buzzer **GND** | **GND rail** (blue line) |
+| Buzzer **I/O** | Pi **physical 31** (GPIO6): bottom row, 16th from left |
+
+**Test** (app stopped):
 
 ```bash
-python3 tools/hw_test.py lcd-pins
+python3 tools/hw_test.py speaker
 ```
 
-3. **Text test:**
+**Pass:** quiet at first, then 5 different beep patterns with silence in between.
 
-```bash
-python3 tools/hw_test.py lcd
-```
+| What you hear | Fix |
+|---------------|-----|
+| Buzzes nonstop | VCC is on 5 V: move it to physical 1 (3.3 V). Or I/O is on the wrong pin |
+| Nothing | I/O not on physical 31; VCC/GND loose |
+| Only clicks | it's a passive buzzer: set `SPEAKER_KIND = "passive"` in `config.py` |
 
-**Pass:** "Pill dispenser / LCD OK", then press Enter: "0123456789ABCDEF / abcdefghijklmnop", then a clock counting on line 2.
-
-### If the LCD doesn't work
-
-| What you see | Fix |
-|--------------|-----|
-| No backlight | BLA to 5V rail, BLK to GND rail |
-| Backlight, but no boxes at power-on | VO isn't on the GND rail, or VDD/GND not wired |
-| Boxes stay after the test runs | RS or E wrong (run `lcd-pins`), or RW not on GND |
-| Wrong / jumbled letters | two of D4–D7 swapped: run `lcd-pins` |
-| Text very faint or screen all dark | contrast: see the resistor tip in 12b |
-| "pin in use" error | `sudo systemctl stop pill-dispenser` |
+The app uses it only with the real hardware (`PILL_DRIVER=gpio`, step 11). Restart the app after testing: `sudo systemctl start pill-dispenser`.
 
 ---
 
@@ -415,11 +459,13 @@ python3 tools/hw_test.py lcd
 | RIGHT motor IA / IB (SINGLE board, channel B) | 24 / 21 | 8 / 9 |
 | Piezo sensor (through resistor #2) | 29 | 5 |
 | Piezo sensor GND | GND rail | – |
-| LCD RS / E | 11 / 13 | 17 / 27 |
-| LCD D4 / D5 / D6 / D7 | 15 / 16 / 18 / 22 | 22 / 23 / 24 / 25 |
-| LCD VDD + backlight / GND, VO, RW | 5V rail / GND rail | – |
+| LCD I2C board SDA / SCL | 3 / 5 | 2 / 3 |
+| LCD I2C board VCC / GND | 5V rail / GND rail | – |
+| Buzzer I/O | 31 | 6 |
+| Buzzer VCC | 1 (3.3 V) | – |
+| Buzzer GND | GND rail | – |
 
-Motor pins are also in `config.py`. Optional extras for later, all off by default in `config.py`: speaker (GPIO16), "I took it" button (GPIO14).
+Motor pins are also in `config.py`. Optional extra for later, off by default in `config.py`: "I took it" button (GPIO14).
 
 ---
 
