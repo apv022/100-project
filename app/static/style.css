@@ -1,5 +1,5 @@
 /* Liquid glass UI. Translucent panels with blur, an edge highlight and a soft
-   sheen, floating over a slowly drifting colour field. Dark only. */
+   sheen, over a calm graphite background (like iOS dark mode). Dark only. */
 :root {
   --bg: #070a16;
   --text: #f5f7ff;
@@ -35,17 +35,18 @@ button:disabled { opacity: .38; cursor: default; }
 input, textarea { font: inherit; color: inherit; }
 
 /* ---------- background colour field ---------- */
-.bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; background:
-  radial-gradient(140% 90% at 50% -20%, #26307a 0%, transparent 60%), linear-gradient(180deg, #0c1233, #090c1f); }
-.bg i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(60px); opacity: .85;
-  animation: drift 26s ease-in-out infinite alternate; }
-.bg i:nth-child(1) { background: radial-gradient(circle, #4a6bff, transparent 68%); top: -25vmax; left: -25vmax; }
-.bg i:nth-child(2) { background: radial-gradient(circle, #00d4b4, transparent 68%); top: 25vh; right: -35vmax; animation-duration: 32s; opacity: .7; }
-.bg i:nth-child(3) { background: radial-gradient(circle, #c04dff, transparent 68%); bottom: -35vmax; left: -20vmax; animation-duration: 38s; }
-.bg i:nth-child(4) { background: radial-gradient(circle, #ff5f8a, transparent 68%); top: 50vh; left: 25vw; width: 50vmax; height: 50vmax; animation-duration: 30s; opacity: .55; }
-body.alarming .bg i:nth-child(4) { background: #ff2d2d; opacity: .6; }
-@keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.15); } }
-@media (prefers-reduced-motion: reduce) { .bg i { animation: none; } }
+/* Calm graphite backdrop (like iOS dark mode): just enough depth for the
+   glass to read, no colour show. During an alarm a faint red warmth comes in. */
+.bg { position: fixed; inset: 0; z-index: -1; overflow: hidden;
+  background: radial-gradient(130% 70% at 50% -15%, #2a2d36 0%, transparent 65%),
+              linear-gradient(180deg, #16171c 0%, #0c0c10 55%, #08080a 100%); }
+.bg i { position: absolute; border-radius: 50%; filter: blur(80px); pointer-events: none; }
+.bg i:nth-child(1) { width: 70vmax; height: 70vmax; top: -30vmax; left: -25vmax; background: rgba(110, 125, 160, .18); }
+.bg i:nth-child(2) { width: 60vmax; height: 60vmax; bottom: -30vmax; right: -25vmax; background: rgba(150, 140, 130, .10); }
+.bg i:nth-child(3) { display: none; }
+.bg i:nth-child(4) { width: 80vmax; height: 50vmax; top: -20vmax; left: 10vw; background: rgba(255, 59, 48, 0);
+  transition: background 1s ease; }
+body.alarming .bg i:nth-child(4) { background: rgba(255, 59, 48, .16); }
 
 /* ---------- glass ---------- */
 .glass, .glass-btn, .tabbar, .topbar, .sheet, .chip {
@@ -79,7 +80,7 @@ body.alarming .bg i:nth-child(4) { background: #ff2d2d; opacity: .6; }
   font-size: 13px; font-weight: 650; white-space: nowrap; }
 .chip .ico { width: 15px; height: 15px; }
 .chip.sim { color: #1a1300; background: linear-gradient(180deg, #ffe27a, #ffc53d); border-color: rgba(255,255,255,.5); }
-.chip.demo { color: #fff; background: linear-gradient(180deg, rgba(175, 82, 222, .85), rgba(120, 60, 220, .85)); }
+.chip.demo { color: #ffd60a; }
 .chip.status .led { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
 .chip.status.busy .led { background: var(--yellow); box-shadow: 0 0 10px var(--yellow); }
 .chip.status.bad { color: #ffd7d4; }
@@ -117,10 +118,10 @@ main { padding: 16px 16px calc(112px + var(--safe-b)); max-width: 720px; margin:
 .btn:active:not(:disabled) { transform: scale(.97); }
 .btn.small { min-height: 38px; padding: 0 14px; font-size: 15px; }
 .btn.wide { width: 100%; }
-.btn.primary { color: #fff; background: linear-gradient(180deg, #3d9bff, #0a6ce0); border: 1px solid rgba(255,255,255,.35);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 8px 22px rgba(10,132,255,.35); }
-.btn.primary.green { background: linear-gradient(180deg, #4be37a, #1fae4a); box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 8px 22px rgba(48,209,88,.35); }
-.btn.tinted { color: #cfe5ff; background: rgba(10,132,255,.26); border: 1px solid rgba(120,180,255,.45);
+.btn.primary { color: #fff; background: var(--blue); border: 1px solid rgba(255,255,255,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28); }
+.btn.primary.green { background: var(--green); }
+.btn.tinted { color: #64b5ff; background: rgba(10,132,255,.18); border: 1px solid rgba(10,132,255,.3);
   -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: inset 0 1px 0 rgba(255,255,255,.3); }
 .glass-btn { border-radius: 999px; }
 .danger-text { color: #ff8a80; }
@@ -182,8 +183,8 @@ main { padding: 16px 16px calc(112px + var(--safe-b)); max-width: 720px; margin:
 .row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .row-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .row-title span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-icon { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex: none;
-  background: linear-gradient(180deg, #5e8bff, #3a5bff); color: #fff; }
+.row-icon { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none;
+  background: var(--blue); color: #fff; }
 .row-icon .ico { width: 18px; height: 18px; }
 
 .hist-icon { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; flex: none; background: rgba(255,255,255,.1); }
