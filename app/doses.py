@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 
 import config
-from . import notify, prescriptions, storage
+from . import clock, notify, prescriptions, storage
 from .dispenser import dispenser, log_event
 from .hardware import safe
 
@@ -19,7 +19,7 @@ def pending():
 
 
 def create(cid, qty_requested, qty_dispensed, schedule_id=None, now=None):
-    now = now or datetime.now()
+    now = now or clock.now()
     d = {"id": uuid.uuid4().hex[:10], "pill": cid, "name": prescriptions.label(cid),
          "schedule_id": schedule_id, "ts": now.isoformat(timespec="seconds"),
          "qty_requested": qty_requested, "qty": qty_dispensed,
@@ -46,7 +46,7 @@ def _set(dose_id, **fields):
 
 def resolve(dose_id, state, now=None, source="dose"):
     """state: taken | skipped | not_taken. Returns the dose or None."""
-    now = now or datetime.now()
+    now = now or clock.now()
     d = next((x for x in _all() if x["id"] == dose_id), None)
     if not d or d["state"] != "pending":
         return None
@@ -62,6 +62,19 @@ def take_oldest(now=None):
     return resolve(waiting[-1]["id"], "taken", now) if waiting else None
 
 
+def picked_up(now=None, source="pickup"):
+    """The piezo felt the cup being picked up (or the admin panel faked it):
+    every waiting dose counts as taken. Returns the doses resolved."""
+    now = now or clock.now()
+    waiting = pending()
+    for d in waiting:
+        resolve(d["id"], "taken", now, source=source)
+    if waiting:
+        names = ", ".join(sorted({d["name"] for d in waiting}))
+        notify.add("info", "Dose picked up", f"The cup was picked up: {names} marked as taken.", now)
+    return waiting
+
+
 def alarm_active():
     return any(d["level"] >= 2 for d in pending())
 
@@ -74,15 +87,12 @@ def _update_alarm():
 
 def check(now=None):
     """Escalate doses that haven't been taken. Called by the scheduler loop."""
-    now = now or datetime.now()
+    now = now or clock.now()
     s = storage.get_settings()
     drv = dispenser.driver
     waiting = pending()
     if waiting and safe(drv.cup_state) == "empty":
-        for d in waiting:
-            resolve(d["id"], "taken", now, source="pickup")
-        names = ", ".join(sorted({d["name"] for d in waiting}))
-        notify.add("info", "Dose picked up", f"The cup was picked up: {names} marked as taken.", now)
+        picked_up(now)
         waiting = []
     # With the pickup sensor working, say why we're nagging.
     nobody = "No pickup detected: " if getattr(drv, "cup_sensor", False) else ""

@@ -1,15 +1,49 @@
+// Line icons (24x24, stroke). Drawn for this app in an SF Symbols-like style.
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  pill: '<rect x="2.6" y="8.6" width="18.8" height="6.8" rx="3.4" transform="rotate(-45 12 12)"/><path d="m8.6 8.6 6.8 6.8"/>',
+  history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4.5h4.5"/><path d="M12 7.5V12l3 2"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/>',
+  bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6.5 2.5 8 2.5 8h-17S6 15.5 6 9"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  alert: '<path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.3v.2"/>',
+  chevron: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
+  back: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
+  edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  camera: '<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/>',
+  refill: '<path d="M20 12a8 8 0 0 1-14.2 5"/><path d="M4 12a8 8 0 0 1 14.2-5"/><path d="M18.5 3v4.2h-4.2M5.5 21v-4.2h4.2"/>',
+  forward: '<path d="M4 6.5 11 12l-7 5.5zM12.5 6.5l7 5.5-7 5.5z"/>',
+  bolt: '<path d="M13 2.5 4.5 13.5H11L10 21.5l8.5-11H12z"/>',
+  speaker: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  screen: '<rect x="3" y="5" width="18" height="11" rx="2"/><path d="M7 9.5h6M7 12.5h10M9 20h6M12 16v4"/>',
+  chip: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21"/>',
+  trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+  up: '<path d="m6 14.5 6-6 6 6"/>',
+  down: '<path d="m6 9.5 6 6 6-6"/>',
+  x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  drop: '<path d="M12 3.5s6 6.3 6 10.5a6 6 0 0 1-12 0c0-4.2 6-10.5 6-10.5z"/>',
+};
+
 function dispenser() {
   return {
     tab: 'home',
-    tabs: [['home', 'Home'], ['schedule', 'Schedule'], ['meds', 'Meds'], ['history', 'History'], ['settings', 'Settings']],
+    tabs: [['home', 'Home', 'home'], ['schedule', 'Schedule', 'calendar'], ['meds', 'Meds', 'pill'],
+           ['history', 'History', 'history'], ['settings', 'Settings', 'settings']],
+    titles: { home: 'Today', schedule: 'Schedule', meds: 'Medications', history: 'History', settings: 'Settings', admin: 'Admin' },
     dayNames: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'],
+    noteKinds: [['dose', 'Dose ready'], ['reminder', 'Reminder'], ['alarm', 'Alarm'], ['missed', 'Missed'],
+                ['refill', 'Refill'], ['empty', 'Empty'], ['error', 'Error'], ['info', 'Picked up']],
     state: { containers: [], schedule: [], pending: [], next: null, busy: null, driver: '', alarm: false,
-             unread: 0, latest: [], settings: {}, ocr: false },
+             unread: 0, latest: [], settings: {}, ocr: false, time_offset: 0, lcd: null, now: null },
+    admin: { motors: {} },
     history: [],
     notes: [],
     notesOpen: false,
     settingsForm: {},
     clock: '',
+    skew: 0,
     offline: false,
     confirm: null,
     editor: null,
@@ -18,6 +52,7 @@ function dispenser() {
     scanning: null,
     scanTarget: null,
     soundOn: false,
+    lcdText: ['', ''],
     toast: { text: '', kind: '' },
     _toastTimer: null,
     _seenNotes: null,
@@ -28,12 +63,20 @@ function dispenser() {
     init() {
       try { this.soundOn = localStorage.getItem('soundOn') === '1'; } catch (e) { /* private mode */ }
       const tick = () => {
-        this.clock = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        this.clock = this.appNow().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       };
       tick();
       setInterval(tick, 1000);
       this.refresh();
       setInterval(() => this.refresh(), 3000);
+    },
+
+    // The app's time comes from the Pi (it may be running ahead in demo mode).
+    appNow() { return new Date(Date.now() + this.skew); },
+
+    icon(name) {
+      return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
     },
 
     async api(method, url, body) {
@@ -56,11 +99,16 @@ function dispenser() {
         if (!r.ok) throw new Error('state');
         const first = !this.state.driver;
         this.state = r.data;
+        this.skew = new Date(r.data.now).getTime() - Date.now();
         if (first) this.settingsForm = { ...r.data.settings };
         this.react(first);
         if (this.tab === 'history') {
           const h = await this.api('GET', '/api/history');
           if (h.ok) this.history = h.data;
+        }
+        if (this.tab === 'admin') {
+          const a = await this.api('GET', '/api/admin/status');
+          if (a.ok) this.admin = a.data;
         }
         this.offline = false;
       } catch (e) {
@@ -106,14 +154,32 @@ function dispenser() {
       } catch (e) { /* no audio */ }
     },
 
-    go(t) { this.tab = t; this.refresh(); },
-
-    urgent() {
-      return this.state.latest.find(n => !n.read && ['alarm', 'missed', 'empty', 'error'].includes(n.kind));
+    go(t) { this.tab = t; window.scrollTo({ top: 0 }); this.refresh(); },
+    title() { return this.titles[this.tab] || ''; },
+    dateLine() { return this.appNow().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); },
+    statusText() {
+      if (this.offline) return 'Offline';
+      if (this.state.alarm) return 'Take pills';
+      if (this.state.busy) return 'Dispensing';
+      return 'Ready';
     },
+    statusClass() {
+      return this.offline || this.state.alarm ? 'bad' : this.state.busy ? 'busy' : 'ok';
+    },
+    offsetText() {
+      const m = Math.round((this.state.time_offset || 0) / 60);
+      if (m < 60) return '+' + m + 'm';
+      const h = Math.floor(m / 60), r = m % 60;
+      return '+' + h + 'h' + (r ? ' ' + r + 'm' : '');
+    },
+
     container(id) { return this.state.containers.find(c => c.id === id); },
     color(id) { const c = this.container(id); return c ? c.color : '#888'; },
     label(id) { const c = this.container(id); return c ? c.label : id; },
+    pct(c) { return Math.max(0, Math.min(100, Math.round(100 * c.remaining / Math.max(1, c.rx.quantity)))); },
+    urgent() {
+      return this.state.latest.find(n => !n.read && ['alarm', 'missed', 'empty', 'error'].includes(n.kind));
+    },
 
     say(text, kind) {
       this.toast = { text, kind: kind || '' };
@@ -271,9 +337,9 @@ function dispenser() {
       if (this.soundOn) this.beep('dose');
     },
     noteButton() {
-      if (!('Notification' in window)) return 'Notifications not supported in this browser';
-      return { granted: 'Phone notifications: ON', denied: 'Notifications blocked in browser settings' }[Notification.permission]
-        || 'Turn on phone notifications';
+      if (!('Notification' in window)) return 'Pop-ups not supported in this browser';
+      return { granted: 'Pop-up notifications are on', denied: 'Pop-ups blocked in browser settings' }[Notification.permission]
+        || 'Turn on pop-up notifications';
     },
     async enableBrowserNotes() {
       if (!('Notification' in window)) return;
@@ -281,24 +347,113 @@ function dispenser() {
       this.state = { ...this.state };   // re-render the button text
     },
 
+    // ---- admin / demo panel
+    later() { setTimeout(() => this.refresh(), 800); },
+    async skip(minutes) {
+      const r = await this.post('/api/admin/time', { minutes });
+      if (!r.ok) return this.fail(r, 'Could not change the time');
+      this.say(r.data.note || 'Skipped ahead ' + minutes + ' min', 'ok');
+      this.later();
+      this.refresh();
+    },
+    async skipNext() {
+      const r = await this.post('/api/admin/time', { next_dose: true });
+      if (!r.ok) return this.fail(r, 'Nothing scheduled');
+      this.say('Jumped to the next dose', 'ok');
+      setTimeout(() => this.refresh(), 1500);
+      this.refresh();
+    },
+    async resetTime() {
+      await this.post('/api/admin/time', { reset: true });
+      this.say('Back to real time', 'ok');
+      this.refresh();
+    },
+    async fakeDrop(c) {
+      const r = await this.post('/api/admin/drop', { pill: c.id, qty: c.rx.dose_qty || 1 });
+      if (!r.ok) return this.fail(r, 'Could not fake the drop');
+      this.say('Pill drop: ' + c.label + ' is in the cup', 'ok');
+      this.later();
+      this.refresh();
+    },
+    async fakePickup() {
+      const r = await this.post('/api/admin/pickup');
+      if (!r.ok) return this.fail(r, 'Nothing waiting');
+      this.say('Cup picked up: dose taken', 'ok');
+      this.later();
+      this.refresh();
+    },
+    async fakeNote(kind) {
+      const r = await this.post('/api/admin/notify', { kind });
+      if (!r.ok) return this.fail(r, 'Could not send');
+      this.say('Notification sent', 'ok');
+      this.refresh();
+    },
+    async buzz(action) {
+      const r = await this.post('/api/admin/buzzer', { action });
+      if (!r.ok) return this.fail(r, 'Buzzer problem');
+      this.beep(action === 'alarm' ? 'alarm' : 'dose');
+      this.say(action === 'alarm' ? 'Alarm for 5 seconds' : 'Beep', 'ok');
+    },
+    async setOverride(on) {
+      const r = await this.api('PUT', '/api/settings', { drop_override: on });
+      if (!r.ok) return this.fail(r, 'Could not save');
+      this.say(on ? 'Pills count even without the sensor' : 'Drop sensor decides again', 'ok');
+      this.refresh();
+    },
+    async lcdShow() {
+      const r = await this.post('/api/admin/lcd', { line1: this.lcdText[0], line2: this.lcdText[1] });
+      if (!r.ok) return this.fail(r, 'Could not show');
+      this.say('On the LCD for 8 seconds', 'ok');
+      this.later();
+      this.refresh();
+    },
+    async clearDemo() {
+      await this.post('/api/admin/clear');
+      this.say('Demo data cleared', 'ok');
+      this.refresh();
+    },
+    lcdLine(i) {
+      const l = this.state.lcd && this.state.lcd.lines ? this.state.lcd.lines[i] || '' : '';
+      return (l + ' '.repeat(16)).slice(0, 16);
+    },
+    lcdStatus() {
+      const l = this.admin.lcd || this.state.lcd;
+      if (!l || !l.enabled) return 'Preview';
+      return l.connected ? 'Connected' : 'Not found';
+    },
+    onOff(v) { return v ? 'On' : 'Off'; },
+
     // ---- formatting
     nextLabel() {
-      const at = new Date(this.state.next.at), now = new Date(this.state.now);
+      const at = new Date(this.state.next.at), now = this.appNow();
       const days = Math.round((new Date(at.toDateString()) - new Date(now.toDateString())) / 86400000);
-      const when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : at.toLocaleDateString([], { weekday: 'short' });
-      return when + ' ' + this.state.next.time;
+      return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : at.toLocaleDateString([], { weekday: 'long' });
+    },
+    countdown() {
+      if (!this.state.next) return '';
+      const mins = Math.round((new Date(this.state.next.at) - this.appNow()) / 60000);
+      if (mins <= 0) return 'now';
+      if (mins < 60) return 'in ' + mins + ' min';
+      const h = Math.floor(mins / 60), m = mins % 60;
+      return 'in ' + h + ' h' + (m ? ' ' + m + ' min' : '');
     },
     fmt(ts) {
       const d = new Date(ts);
-      return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' +
+      return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' · ' +
         d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     },
-    statusText(h) {
-      const t = { ok: h.source === 'schedule' ? 'Dispensed (sched.)' : 'Dispensed', empty: 'Container empty',
-                  no_pill: 'Nothing came out', error: 'Hardware error', taken: 'Taken ✓', skipped: 'Skipped',
-                  not_taken: 'NOT taken' };
-      const how = h.status === 'taken' && h.source === 'pickup' ? ' (picked up)' : '';
+    statusLabel(h) {
+      const t = { ok: h.source === 'schedule' ? 'Dropped' : h.source === 'admin' ? 'Dropped (demo)' : 'Dispensed',
+                  empty: 'Empty', no_pill: 'Nothing came out', error: 'Hardware error', taken: 'Taken',
+                  skipped: 'Skipped', not_taken: 'Not taken' };
+      const how = h.status === 'taken' && h.source === 'pickup' ? ' · picked up' : '';
       return (t[h.status] || h.status) + how + (h.qty > 1 ? ' ×' + h.qty : '');
+    },
+    histIcon(h) {
+      return { ok: 'drop', taken: 'check', skipped: 'forward', not_taken: 'x', no_pill: 'alert', error: 'alert', empty: 'alert' }[h.status] || 'pill';
+    },
+    noteIcon(kind) {
+      return { dose: 'pill', reminder: 'bell', alarm: 'speaker', missed: 'x', refill: 'refill', empty: 'alert', error: 'alert', info: 'check' }[kind] || 'bell';
     },
   };
 }

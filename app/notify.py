@@ -1,10 +1,9 @@
 """In-app notifications: shown by the app's bell, banner and phone pop-ups."""
 import logging
 import uuid
-from datetime import datetime
 
 import config
-from . import storage
+from . import clock, storage
 
 log = logging.getLogger("notify")
 
@@ -12,7 +11,7 @@ log = logging.getLogger("notify")
 def add(kind, title, message, now=None):
     """kind: dose | reminder | alarm | missed | refill | empty | error | info"""
     n = {"id": uuid.uuid4().hex[:10],
-         "ts": (now or datetime.now()).isoformat(timespec="seconds"),
+         "ts": (now or clock.now()).isoformat(timespec="seconds"),
          "kind": kind, "title": title, "message": message, "read": False}
 
     def push(lst):

@@ -4,6 +4,15 @@ The build is: **Raspberry Pi 3B+**, **2 x L9110S** motor boards, **3 x N20 motor
 
 Wire one step, run its test, and only move on when it passes. Each test only needs the parts wired so far.
 
+**How a dose works (what all of this adds up to):**
+1. At a scheduled time the motor turns the disc and a pill drops into the cup. The piezo under the cup **hears it land**: that confirms the pill (no thump = "Nothing came out", not counted).
+2. The buzzer beeps, the app shows *"Time for your pills"* and the LCD shows *"Pills ready"*.
+3. After a **2-second cool-off** (the pill rolling, the motor coasting), **any vibration on the piezo = the cup was picked up = taken**. Tapping *I took it* in the app does the same.
+4. Not picked up after **5 min**: a reminder beep. After **20 min**: the **buzzer alarm** starts, the app turns red and the LCD flashes *TAKE YOUR PILLS!*. The alert repeats every 10 min. After **60 min** it's logged as **not taken**.
+5. Between doses the LCD shows the next dose and any container that's **low**; a red LED lights while one is low.
+
+For a class demo, the app's **Admin panel** (step 15) can skip time ahead and fake the sensor inputs.
+
 > **Golden rules**
 > 1. **Unplug the Pi's power before moving any wire.**
 > 2. **5 V and 3.3 V never touch each other.** Use separate breadboard rails and label them with tape.
@@ -282,7 +291,9 @@ It counts pulses with nothing happening, then while each motor runs briefly, the
 
 ### 9b. Check "cup picked up"
 
-The same film also notices the cup being lifted. While a dose is waiting, a pickup marks it **taken** (History shows *Taken ✓ (picked up)*). No pickup means the usual reminder, alarm and *not taken* alerts, saying "No pickup detected". The sensor is ignored while a motor runs and for 3 s after, so dispensing never counts as a pickup. A pickup needs knocks spread over a short time, so one tap on the table doesn't count.
+The same film also notices the cup being lifted. While a dose is waiting, a pickup marks it **taken** (History shows *Taken · picked up*). No pickup means the usual reminder, alarm and *not taken* alerts, saying "No pickup detected". The sensor is ignored while a motor runs and for a **2-second cool-off** after each drop, so dispensing never counts as a pickup. After that, **any vibration counts as taken**.
+
+Too twitchy (a bump on the table marks it taken)? In `config.py` set `PICKUP_MIN_HITS = 3`: then it needs a few knocks within half a second, like a real lift. The cool-off length is `PICKUP_SETTLE`.
 
 Nothing to calibrate. Check it the way the app uses it:
 
@@ -290,7 +301,7 @@ Nothing to calibrate. Check it the way the app uses it:
 python3 tools/hw_test.py pickup
 ```
 
-**Pass:** every pickup prints `PICKUP DETECTED`; one tap on the table or dropping a pill does not.
+**Pass:** every pickup prints `PICKUP DETECTED`. With the default settings a firm tap does too; with `PICKUP_MIN_HITS = 3` one tap doesn't.
 
 - **False pickups (too sensitive):** swap the 1 MΩ for 470 kΩ, cushion the bowl, tape the film's wires down.
 - **Missed pickups:** swap the 1 MΩ for 2.2 MΩ, or make the cup sit directly on the film.
@@ -308,7 +319,7 @@ python3 tools/hw_test.py dispense left
 
 **Pass:** one pill drops, and it prints `PILL DETECTED`. Run it **20 times per container** and count:
 - **Two pills drop:** the pocket is too big.
-- **Pill drops but NO PILL DETECTED:** lower the threshold, or mount the film better.
+- **Pill drops but NO PILL DETECTED:** run `piezo-calibrate` again, mount the film so it can flex (step 8), or swap the 1 MΩ for 2.2 MΩ. During a demo you can also switch on *Trust the motor* in the Admin panel (step 15).
 - **Nothing drops:** recalibrate the angle (step 5) or check the pocket fit.
 
 ---
@@ -326,11 +337,18 @@ Open the app on your phone. The yellow **SIM** badge is gone, and *Dispense Now*
 
 **Back to simulation:** delete that line from `data/pill.env`, then run `./install.sh`.
 
-### Alerts (in the app)
+Done testing? Start the app again (the tests needed it stopped):
 
-- **Dose ready:** notification in the app's bell.
-- **Not taken after 15 min:** red banner on every screen, repeated every 10 min.
-- **Not taken after 60 min:** logged as **not taken**.
+```bash
+sudo systemctl start pill-dispenser
+```
+
+### Alerts
+
+- **Dose ready:** beep, notification in the app's bell, LCD "Pills ready".
+- **Not picked up after 5 min:** reminder beep.
+- **Not picked up after 20 min:** **buzzer alarm**, red banner on every screen, LCD "TAKE YOUR PILLS!" with the backlight flashing. Repeated every 10 min.
+- **Not taken after 60 min:** logged as **not taken**, alarm stops.
 - **Timings:** change them under *Settings > Reminders*.
 - **Phone pop-ups and sounds:** *Settings > This phone*. These only work while the app is open in the phone's browser, so add it to the home screen and leave it open.
 
@@ -397,6 +415,18 @@ python3 tools/hw_test.py lcd
 ```
 
 **Pass:** "Pill dispenser / LCD OK"; press Enter: "0123456789ABCDEF / abcdefghijklmnop", then a clock on line 2.
+
+### What the LCD shows (when the app runs with `PILL_DRIVER=gpio`)
+
+| When | Line 1 | Line 2 |
+|------|--------|--------|
+| A motor is turning | `Dispensing...` | the medication |
+| Pills waiting in the cup | `Pills ready` | `1x Metformin` |
+| ...not picked up for 20 min | `TAKE YOUR PILLS!` (backlight flashes) | `1x Metformin` |
+| Otherwise, taking turns every 4 s | `Next Today 20:00` | `1x Metformin` |
+| | `LOW: Metformin` (one screen per low container) | `3 left - refill` |
+
+The screen's backlight has **one colour**, so it can't turn red: low stock gets its own LOW screen and lights the red LED from step 14. The Admin panel (step 15) shows a live copy of the screen, even without the hardware, and can put your own text on it for 8 seconds.
 
 ### If the LCD doesn't work
 
@@ -470,6 +500,51 @@ The app uses it only with the real hardware (`PILL_DRIVER=gpio`, step 11). Resta
 
 ---
 
+## Step 14: Red "low on pills" LED
+
+Lights while any container is low (5 pills or fewer, or under 3 days left). Parts: one **red LED** and one **330 Ω** resistor (orange-orange-brown).
+
+**Power off**, then wire:
+
+| Wire from | To |
+|-----------|----|
+| Pi **physical 36** (GPIO16): top row, 18th from left | 330 Ω resistor, one end |
+| 330 Ω resistor, other end | LED **long leg** (+) |
+| LED **short leg** (−, flat side of the rim) | **GND rail** |
+
+**Test** (app stopped):
+
+```bash
+python3 tools/hw_test.py led
+```
+
+**Pass:** blinks 5 times. Nothing: the LED is probably backwards, so flip it. To leave it out, set `LOW_LED_PIN = None` in `config.py`.
+
+---
+
+## Step 15: Admin & demo panel (in the app)
+
+*Settings > Admin & demo panel.* Made for showing the dispenser in class, and as a backup if a sensor misbehaves. Everything here goes through the same code as the real sensors, so the app, LCD, buzzer and history react exactly as they would for real.
+
+| Section | What it does |
+|---------|--------------|
+| **Demo time** | Move the app's clock ahead: +5 min, +20 min, +1 hour, or straight to the next dose. A purple chip at the top shows it's on. Skipping never jumps over a dose: it stops right at it, so the dose drops. *Back to real time* resets it |
+| **Fake sensor input** | *Pill drop* = as if the motor dropped a pill and the piezo heard it (a dose starts waiting, beep, notification). *Cup picked up* = as if the piezo felt the pickup (dose taken) |
+| **Trust the motor** | If the drop sensor stops hearing pills, real dispenses still count |
+| **Notifications & buzzer** | Send a sample of each notification; beep or a 5-second alarm |
+| **LCD** | Live copy of the screen; type two lines to show your own message |
+| **Hardware status** | Which sensors are working, and each motor's calibration |
+| **Clear demo data** | Removes waiting doses, history and notifications (keeps prescriptions and the schedule) |
+
+**A 2-minute demo:**
+1. Meds: scan a label (or edit a prescription). Schedule: add a time.
+2. Admin: **Next dose**. The motor turns and the pill drops; in simulation it's instant. Beep, "Pills ready" on the LCD and the phone.
+3. **+20 min**: the alarm buzzes, the app goes red, the LCD flashes "TAKE YOUR PILLS!".
+4. Pick up the cup (or **Cup picked up**): taken, alarm off. History shows it.
+5. **Back to real time.**
+
+---
+
 ## Pin summary
 
 | What | Physical pin | GPIO |
@@ -486,6 +561,8 @@ The app uses it only with the real hardware (`PILL_DRIVER=gpio`, step 11). Resta
 | Buzzer I/O | 31 | 6 |
 | Buzzer VCC | 1 (3.3 V) | – |
 | Buzzer GND | GND rail | – |
+| Red low-stock LED (through 330 Ω) | 36 | 16 |
+| Red LED − | GND rail | – |
 
 Motor pins are also in `config.py`. Optional extra for later, off by default in `config.py`: "I took it" button (GPIO14).
 

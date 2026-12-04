@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 
 import config
-from . import notify, storage
+from . import clock, notify, storage
 
 CONTAINERS = {c["id"]: c for c in config.PILLS}
 ALL_DAYS = list(range(7))
@@ -95,7 +95,7 @@ def refill(cid, count=None, use_refill=False, now=None):
         rx["used"] = 0
         if use_refill and rx["refills_left"] > 0:
             rx["refills_left"] -= 1
-        rx["filled_on"] = (now or datetime.now()).date().isoformat()
+        rx["filled_on"] = (now or clock.now()).date().isoformat()
         return rx
     return _save(f)
 
@@ -115,7 +115,7 @@ def supply(cid, rx, schedule, settings):
     use = daily_use(cid, schedule)
     days = rx["remaining"] / use if use else None
     low = rx["remaining"] <= config.LOW_STOCK_THRESHOLD or (days is not None and days <= settings["refill_warn_days"])
-    runs_out = (datetime.now() + timedelta(days=days)).date().isoformat() if days is not None else None
+    runs_out = (clock.now() + timedelta(days=days)).date().isoformat() if days is not None else None
     return {"daily_use": round(use, 2), "days_left": None if days is None else round(days, 1),
             "refill_due": low, "runs_out": runs_out}
 

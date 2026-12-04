@@ -2,10 +2,9 @@
 Only one dispense runs at a time."""
 import logging
 import threading
-from datetime import datetime
 
 import config
-from . import notify, prescriptions, storage
+from . import clock, notify, prescriptions, storage
 from .hardware import DispenseError, make_driver, safe
 
 log = logging.getLogger("dispenser")
@@ -54,6 +53,9 @@ class Dispenser:
                 safe(self.driver.beep, "error")
                 notify.add("error", "Dispenser problem", f"{name}: {exc}")
                 return _result(False, "error", f"Hardware error: {exc}", remaining)
+            if not dropped and storage.get_settings().get("drop_override"):
+                log.warning("%s: drop sensor heard nothing, counted anyway (admin override)", pill_id)
+                dropped = True
             if not dropped:
                 log_event(pill_id, source, "no_pill")
                 return _result(False, "no_pill", f"No {name} came out. Check the container.", remaining)
@@ -73,7 +75,7 @@ def _button_pressed():
 
 def log_event(pill_id, source, status, **extra):
     storage.add_history({
-        "ts": datetime.now().isoformat(timespec="seconds"),
+        "ts": clock.now().isoformat(timespec="seconds"),
         "pill": pill_id, "name": prescriptions.label(pill_id),
         "source": source, "status": status, **extra,
     })

@@ -10,7 +10,7 @@ PORT = int(os.environ.get("PILL_PORT", "5000"))
 
 # Which hardware driver dispenses pills (see app/hardware.py):
 #   "sim"  - no hardware, just logs and waits (default until the hardware is ready)
-#   "gpio" - real hardware, to be implemented in GpioDriver
+#   "gpio" - real hardware: motors, piezo, buzzer, LCD (docs/hardware-guide.md)
 DRIVER = os.environ.get("PILL_DRIVER", "sim")
 
 # One block per pill / container. `hw` is free-form settings for the hardware
@@ -39,8 +39,8 @@ DROP_SENSOR = True        # use the piezo to confirm each pill (needs `hw_test.p
 DROP_WAIT = 1.0           # seconds to keep listening after the motor stops (pill falling)
 PICKUP_SENSOR = True      # the piezo also notices the cup being picked up: waiting doses count as taken
                           # (needs `hw_test.py pickup-calibrate`). No pickup = the usual reminders and alarm.
-PICKUP_SETTLE = 3.0       # ignore the sensor this long after each dispense (pill rolling, motor coasting)
-PICKUP_MIN_HITS = 3       # this many samples over the pickup threshold...
+PICKUP_SETTLE = 2.0       # cool-off: ignore the sensor this long after each pill drop (pill rolling, motor coasting)
+PICKUP_MIN_HITS = 1       # after the cool-off, this many knocks... (1 = any vibration means taken; 3 = ignore single bumps)
 PICKUP_WINDOW = 0.5       # ...within this many seconds = a pickup (one tap or bump doesn't count)
 # Optional extras, not part of the current build (None = not fitted):
 SPEAKER_PIN = 6           # buzzer I/O: GPIO6 = physical 31 (None = no buzzer). Guide step 13.
@@ -57,6 +57,10 @@ LCD_I2C_ADDR = None       # None = find it (0x27 or 0x3F); `hw_test.py lcd-scan`
 LCD_I2C_BUS = 1           # 1 = the Pi's own I2C on physical 3/5. 3 = software I2C on any two free pins
                           # (guide step 12, "LCD on other pins"), e.g. physical 16/18 (GPIO23/24)
 LCD_PINS = {"rs": 17, "e": 27, "d4": 22, "d5": 23, "d6": 24, "d7": 25}
+LOW_LED_PIN = 16          # red LED (+ 330 ohm) that lights when a container is low: GPIO16 = physical 36.
+                          # None = no LED. The LCD's backlight is one colour, so it can't turn red itself.
+LCD_ENABLED = os.environ.get("PILL_LCD", "auto")   # "auto" = with the real hardware (PILL_DRIVER=gpio); "1"/"0" force
+LCD_ROTATE = 4.0          # seconds per LCD screen when several things need showing
 MOTOR_SOFTSTART = 0.25    # seconds to ramp a motor up: easier on the Pi's 5 V supply
 MOTOR_MAX_SECONDS = 6     # safety cap on one dispense move
 
@@ -74,9 +78,10 @@ DEFAULT_SETTINGS = {
     "refill_reminder_time": "18:00",  # daily time to check stock and send refill reminders
     "refill_warn_days": 3,            # remind when this many days of pills or fewer are left
     "remind_after_min": 5,            # beep again if a dose hasn't been taken after this long
-    "alarm_after_min": 15,            # sound the alarm + notify after this long
+    "alarm_after_min": 20,            # not picked up after this long: buzzer alarm + notify
     "missed_after_min": 60,           # give up and mark the dose "not taken" after this long
     "renotify_min": 10,               # while overdue, repeat the "take your pills" alert this often
+    "drop_override": False,           # admin: count a pill even if the drop sensor heard nothing
 }
 
 # Prescription label scanning (OCR). Needs the `tesseract` command (install.sh

@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta
 
 import config
-from . import doses, notify, prescriptions, storage
+from . import clock, doses, notify, prescriptions, storage
 from .dispenser import dispenser
 from .hardware import safe
 
@@ -50,7 +50,7 @@ def next_dose(schedule, now):
 
 def run_due(now=None):
     """Dispense every due entry, one pill at a time. Returns the number of doses."""
-    now = now or datetime.now()
+    now = now or clock.now()
     due = sorted((e for e in storage.get_schedule() if is_due(e, now)), key=lambda e: e["time"])
     for i, e in enumerate(due):
         def mark(sched, eid=e["id"]):   # mark first so it can never fire twice
@@ -66,20 +66,27 @@ def run_due(now=None):
             if not res["ok"]:
                 break
             got += 1
-        dose = doses.create(e["pill"], qty, got, schedule_id=e["id"], now=now)
-        name = dose["name"]
-        if got:
-            safe(dispenser.driver.beep, "dose")
-            short = f" (only {got} of {qty}: {res['message']})" if got < qty else ""
-            notify.add("dose", "Time for your pills", f"{got} x {name} is in the cup{short}.", now)
-        else:
-            notify.add("error", "Scheduled dose failed", f"{name} at {e['time']}: {res['message']}", now)
+        deliver(e["pill"], qty, got, now, schedule_id=e["id"], why=res["message"], when=e["time"])
         log.info("scheduled %s x%s at %s: dispensed %s", e["pill"], qty, e["time"], got)
     return len(due)
 
 
+def deliver(pill, qty, got, now, schedule_id=None, why="", when=None):
+    """Pills are in the cup (or not): record the dose, beep, notify.
+    Used by scheduled doses and by the admin panel's dummy pill drop."""
+    dose = doses.create(pill, qty, got, schedule_id=schedule_id, now=now)
+    name = dose["name"]
+    if got:
+        safe(dispenser.driver.beep, "dose")
+        short = f" (only {got} of {qty}: {why})" if got < qty else ""
+        notify.add("dose", "Time for your pills", f"{got} x {name} is in the cup{short}.", now)
+    else:
+        notify.add("error", "Scheduled dose failed", f"{name} at {when or now.strftime('%H:%M')}: {why}", now)
+    return dose
+
+
 def tick(now=None):
-    now = now or datetime.now()
+    now = now or clock.now()
     for step in (lambda: run_due(now), lambda: doses.check(now),
                  lambda: prescriptions.check_refills(now, storage.get_schedule(), storage.get_settings())):
         try:

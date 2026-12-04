@@ -139,7 +139,7 @@ class DoseFlowTest(Base):
         scheduler.tick(self.now + timedelta(minutes=6))
         self.assertEqual(doses.pending()[0]["level"], 1)
         self.assertFalse(drv.alarming)
-        scheduler.tick(self.now + timedelta(minutes=16))
+        scheduler.tick(self.now + timedelta(minutes=21))
         self.assertTrue(drv.alarming)
         self.assertTrue(self.state()["alarm"])
         scheduler.tick(self.now + timedelta(minutes=61))
@@ -152,7 +152,7 @@ class DoseFlowTest(Base):
     def test_taken_button_stops_alarm(self):
         self.add()
         scheduler.run_due(self.now)
-        scheduler.tick(self.now + timedelta(minutes=16))
+        scheduler.tick(self.now + timedelta(minutes=21))
         self.assertTrue(dispenser.driver.alarming)
         did = doses.pending()[0]["id"]
         self.assertEqual(self.c.post(f"/api/doses/{did}/taken").status_code, 200)

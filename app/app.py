@@ -7,8 +7,9 @@ from datetime import datetime
 from flask import Flask, jsonify, render_template, request
 
 import config
-from . import doses, notify, ocr, prescriptions, scheduler, storage
-from .dispenser import PILLS, dispenser
+from . import clock, doses, notify, ocr, prescriptions, scheduler, storage
+from .dispenser import PILLS, dispenser, log_event
+from .display import display
 from .hardware import safe
 
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -74,6 +75,8 @@ def _clean_settings(body):
         if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 240:
             return None, "Resend interval must be 0 (off) to 240 minutes."
         out["renotify_min"] = v
+    if "drop_override" in body:
+        out["drop_override"] = bool(body["drop_override"])
     merged = {**storage.get_settings(), **out}
     if not merged["remind_after_min"] < merged["alarm_after_min"] < merged["missed_after_min"]:
         return None, "Reminder must come before the alarm, and the alarm before 'not taken'."
@@ -95,7 +98,7 @@ def create_app(start_scheduler=True):
     # ---- overview -----------------------------------------------------
     @app.get("/api/state")
     def state():
-        now = datetime.now()
+        now = clock.now()
         sched = sorted(storage.get_schedule(), key=lambda e: e["time"])
         settings = storage.get_settings()
         notes = notify.all_()
@@ -112,6 +115,8 @@ def create_app(start_scheduler=True):
             latest=notes[:5],
             settings=settings,
             ocr=ocr.available(),
+            time_offset=clock.offset_seconds(),
+            lcd=display.status(),
         )
 
     # ---- dispensing ---------------------------------------------------
@@ -267,8 +272,141 @@ def create_app(start_scheduler=True):
             return _err("Unknown test.", 404)
         return "", 204
 
+
+    # ---- admin / demo panel ------------------------------------------------
+    def _run_tick():
+        """Let the scheduler react to a time jump right away (in the background:
+        a due dose may take a few seconds to dispense)."""
+        import threading
+        threading.Thread(target=scheduler.tick, daemon=True).start()
+
+    @app.get("/api/admin/status")
+    def admin_status():
+        from .hardware import motor_cal
+        drv = dispenser.driver
+        return jsonify(
+            now=clock.now().isoformat(timespec="seconds"),
+            time_offset=clock.offset_seconds(),
+            driver=config.DRIVER,
+            drop_sensor=getattr(drv, "piezo", None) is not None,
+            pickup_sensor=bool(getattr(drv, "cup_sensor", False)),
+            buzzer=getattr(drv, "speaker", None) is not None or config.DRIVER == "sim",
+            lcd=display.status(),
+            drop_override=storage.get_settings().get("drop_override", False),
+            motors={p["id"]: motor_cal(p) for p in config.PILLS},
+        )
+
+    @app.post("/api/admin/time")
+    def admin_time():
+        body = request.get_json(silent=True) or {}
+        if body.get("reset"):
+            clock.reset()
+        elif body.get("next_dose"):
+            nxt = scheduler.next_dose(storage.get_schedule(), clock.now())
+            if not nxt:
+                return _err("Nothing is scheduled.")
+            from datetime import timedelta
+            clock.jump_to(datetime.fromisoformat(nxt["at"]) + timedelta(seconds=2))
+        else:
+            minutes = body.get("minutes")
+            if not isinstance(minutes, (int, float)) or isinstance(minutes, bool) or not 0 < minutes <= 24 * 60:
+                return _err("minutes must be 1 to 1440.")
+            from datetime import timedelta
+            before = clock.now()
+            target = before + timedelta(minutes=minutes)
+            nxt = scheduler.next_dose(storage.get_schedule(), before)
+            if nxt and datetime.fromisoformat(nxt["at"]) <= target:
+                # don't jump over a dose (it would be skipped): stop just after it so it fires
+                clock.jump_to(datetime.fromisoformat(nxt["at"]) + timedelta(seconds=2))
+                stopped = f"Stopped at the {nxt['time']} dose so it isn't skipped."
+            else:
+                clock.skip(minutes)
+                stopped = None
+            _run_tick()
+            return jsonify(now=clock.now().isoformat(timespec="seconds"),
+                           time_offset=clock.offset_seconds(), note=stopped)
+        _run_tick()
+        return jsonify(now=clock.now().isoformat(timespec="seconds"), time_offset=clock.offset_seconds())
+
+    @app.post("/api/admin/drop")
+    def admin_drop():
+        """Dummy pill drop: as if the motor turned and the piezo heard the pill(s)."""
+        body = request.get_json(silent=True) or {}
+        pid, qty = body.get("pill"), body.get("qty", 1)
+        if pid not in PILLS:
+            return _err("Unknown container.", 404)
+        if not isinstance(qty, int) or isinstance(qty, bool) or not 1 <= qty <= 10:
+            return _err("qty must be 1 to 10.")
+        got = min(qty, prescriptions.get(pid)["remaining"])
+        for _ in range(got):
+            prescriptions.consume(pid)
+            log_event(pid, "admin", "ok")
+        why = "container empty" if got < qty else ""
+        dose = scheduler.deliver(pid, qty, got, clock.now(), why=why)
+        return jsonify(dose), 201
+
+    @app.post("/api/admin/pickup")
+    def admin_pickup():
+        """Dummy "cup picked up" vibration: every waiting dose counts as taken."""
+        taken = doses.picked_up(source="pickup")
+        if not taken:
+            return _err("No dose is waiting in the cup.", 409)
+        return jsonify(taken)
+
+    SAMPLES = {
+        "dose": ("Time for your pills", "1 x {n} is in the cup."),
+        "reminder": ("Reminder", "{n} is still in the cup."),
+        "alarm": ("Take your pills!", "No pickup detected: {n} has been waiting for 20 minutes."),
+        "missed": ("Dose not taken", "{n} from 08:00 was not taken."),
+        "refill": ("Refill {n}", "3 pills left (about 2 days). 1 refill left on the prescription."),
+        "empty": ("{n} is empty", "Could not dispense {n}: the container is empty."),
+        "error": ("Dispenser problem", "{n}: motor error (demo)."),
+        "info": ("Dose picked up", "The cup was picked up: {n} marked as taken."),
+    }
+
+    @app.post("/api/admin/notify")
+    def admin_notify():
+        kind = (request.get_json(silent=True) or {}).get("kind")
+        if kind not in SAMPLES:
+            return _err("Unknown notification kind.", 404)
+        name = prescriptions.label(config.PILLS[0]["id"])
+        title, msg = SAMPLES[kind]
+        return jsonify(notify.add(kind, title.format(n=name), msg.format(n=name))), 201
+
+    @app.post("/api/admin/buzzer")
+    def admin_buzzer():
+        action = (request.get_json(silent=True) or {}).get("action")
+        drv = dispenser.driver
+        if action == "beep":
+            safe(drv.beep, "dose")
+        elif action == "alarm":
+            for _ in range(4):                       # ~5 s of alarm, then quiet again
+                safe(drv.beep, "alarm")
+        else:
+            return _err("action must be beep or alarm.")
+        return "", 204
+
+    @app.post("/api/admin/lcd")
+    def admin_lcd():
+        body = request.get_json(silent=True) or {}
+        l1, l2 = str(body.get("line1", ""))[:16], str(body.get("line2", ""))[:16]
+        if not (l1 or l2):
+            return _err("Type something to show.")
+        display.show(l1, l2, seconds=8)
+        return jsonify(display.status())
+
+    @app.post("/api/admin/clear")
+    def admin_clear():
+        """Start the demo fresh: clears doses, history and notifications (not prescriptions or schedule)."""
+        for name in ("doses", "history", "notifications"):
+            storage.write(name, [])
+        storage.update("schedule", [], lambda sch: [dict(e, last_run=None) for e in sch])
+        doses.check()
+        return "", 204
+
     if start_scheduler:
         scheduler.start()
+        display.start()
     return app
 
 

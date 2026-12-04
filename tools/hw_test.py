@@ -22,6 +22,7 @@ Stop the app first (it may own the pins):  sudo systemctl stop pill-dispenser
   python3 tools/hw_test.py lcd                 LCD text, pattern and clock test
 
   python3 tools/hw_test.py speaker             buzzer: plays every beep pattern
+  python3 tools/hw_test.py led                 red "low on pills" LED: blinks 5 times
 
 Optional extra (not in the current build): button.
 Run with the system python3 (not the app's venv). Ctrl+C stops any test.
@@ -437,6 +438,23 @@ def t_dispense(args):
 
 
 # ---------------------------------------------------------------- extras
+def t_led(args):
+    if config.LOW_LED_PIN is None:
+        sys.exit("No LED fitted (LOW_LED_PIN is None in config.py).")
+    from gpiozero import LED
+    led = LED(config.LOW_LED_PIN)
+    print(f"Blinking the LED on GPIO{config.LOW_LED_PIN} 5 times...")
+    try:
+        for _ in range(5):
+            led.on()
+            time.sleep(0.4)
+            led.off()
+            time.sleep(0.4)
+    finally:
+        led.close()
+    print("Didn't light? Long leg (+) to the pin side, short leg to the 330 ohm resistor and GND. Try flipping it.")
+
+
 def t_speaker(args):
     from app.hardware import make_speaker, play
     if config.SPEAKER_PIN is None:
@@ -594,6 +612,7 @@ def main(argv=None):
     s.add_argument("--set", type=float, help="save this threshold in volts (higher = less sensitive)")
     sub.add_parser("pickup").add_argument("-s", "--seconds", type=float, default=60.0)
     sub.add_parser("speaker")
+    sub.add_parser("led")
     for name, default in (("button", 20.0), ("lcd", 10.0)):
         sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)
     sub.add_parser("lcd-pins")
@@ -607,7 +626,7 @@ def main(argv=None):
      "tune": t_tune, "show": t_show,
      "piezo": t_piezo, "piezo-calibrate": t_piezo_calibrate, "dispense": t_dispense,
      "pickup-calibrate": t_pickup_calibrate, "pickup": t_pickup,
-     "speaker": t_speaker, "button": t_button, "lcd": t_lcd, "lcd-pins": t_lcd_pins, "lcd-scan": t_lcd_scan}[args.test](args)
+     "speaker": t_speaker, "led": t_led, "button": t_button, "lcd": t_lcd, "lcd-pins": t_lcd_pins, "lcd-scan": t_lcd_scan}[args.test](args)
 
 
 if __name__ == "__main__":

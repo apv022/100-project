@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#060913">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a16">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pills">
 <title>Pill Dispenser</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <script defer src="{{ url_for('static', filename='app.js') }}"></script>
@@ -14,102 +15,134 @@
 </head>
 <body x-data="dispenser()" x-init="init()" x-cloak :class="{alarming: state.alarm}">
 
-<header>
-  <div class="clock" x-text="clock"></div>
-  <div class="status" :class="{err: offline || state.alarm}"
-       x-text="offline ? 'Connection lost…' : state.alarm ? 'ALARM: take your pills' : (state.busy ? 'Dispensing…' : 'Ready')"></div>
-  <span class="sim" x-show="state.driver === 'sim'">SIM</span>
-  <button class="bell" @click="openNotes()" aria-label="Notifications">
-    🔔<span class="badge" x-show="state.unread" x-text="state.unread"></span>
-  </button>
+<div class="bg" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+<!-- ============ top bar ============ -->
+<header class="topbar">
+  <div class="bar-row">
+    <div class="sub">
+      <span class="date" x-show="!state.time_offset" x-text="dateLine()"></span><span class="dot-sep" x-show="!state.time_offset">·</span><span class="clock" x-text="clock"></span>
+    </div>
+    <div class="chips">
+      <button class="chip demo" x-show="state.time_offset" @click="go('admin')" title="Demo time is on">
+        <span x-html="icon('forward')"></span><span x-text="offsetText()"></span>
+      </button>
+      <span class="chip sim" x-show="state.driver === 'sim'">SIM</span>
+      <span class="chip status" :class="statusClass()"><i class="led"></i><span x-text="statusText()"></span></span>
+      <button class="round glass-btn bell" @click="openNotes()" aria-label="Notifications">
+        <span x-html="icon('bell')"></span>
+        <span class="badge" x-show="state.unread" x-text="state.unread"></span>
+      </button>
+    </div>
+  </div>
+  <h1 x-text="title()"></h1>
 </header>
 
 <main>
   <!-- urgent alert banner (any screen) -->
   <template x-if="urgent()">
-    <div class="banner" :class="urgent().kind" @click="openNotes()">
-      <b x-text="urgent().title"></b>
-      <span x-text="urgent().message"></span>
-      <small>Tap to see all</small>
-    </div>
+    <button class="banner glass" :class="urgent().kind" @click="openNotes()">
+      <span class="banner-icon" x-html="icon('alert')"></span>
+      <span class="banner-text"><b x-text="urgent().title"></b><span x-text="urgent().message"></span></span>
+      <span class="chev" x-html="icon('chevron')"></span>
+    </button>
   </template>
 
   <!-- ================= HOME ================= -->
-  <section x-show="tab==='home'">
+  <section x-show="tab==='home'" class="stack">
     <template x-for="d in state.pending" :key="d.id">
-      <div class="card waiting" :class="{loud: d.level >= 2}" :style="{'--c': color(d.pill)}">
-        <div class="label" x-text="d.level >= 2 ? 'Not taken yet!' : 'Waiting in the cup'"></div>
-        <div class="big"><span class="dot" :style="{background: color(d.pill)}"></span>
-          <span x-text="d.qty + ' × ' + d.name"></span></div>
-        <div class="muted" x-text="'Dispensed at ' + d.ts.slice(11,16)"></div>
-        <div class="btns">
-          <button class="primary" @click="doseAction(d, 'taken')">✓ I took it</button>
-          <button @click="ask('Skip this dose?', d.name + ' will be logged as skipped.', 'Skip', () => doseAction(d, 'skip'))">Skip</button>
+      <div class="glass card waiting" :class="{loud: d.level >= 2}" :style="{'--c': color(d.pill)}">
+        <div class="eyebrow" x-text="d.level >= 2 ? 'Not taken yet' : 'In the cup now'"></div>
+        <div class="waiting-main">
+          <div class="pillmark" :style="{'--c': color(d.pill)}" x-html="icon('pill')"></div>
+          <div>
+            <div class="h2" x-text="d.qty + ' × ' + d.name"></div>
+            <div class="muted" x-text="'Dispensed at ' + d.ts.slice(11,16) + ' · pick up the cup or tap below'"></div>
+          </div>
+        </div>
+        <div class="row-btns">
+          <button class="btn primary green grow" @click="doseAction(d, 'taken')"><span x-html="icon('check')"></span>I took it</button>
+          <button class="btn glass-btn" @click="ask('Skip this dose?', d.name + ' will be logged as skipped.', 'Skip', () => doseAction(d, 'skip'))">Skip</button>
         </div>
       </div>
     </template>
 
-    <div class="card next">
-      <div class="label">Next dose</div>
+    <div class="glass card hero">
+      <div class="eyebrow">Next dose</div>
       <template x-if="state.next">
-        <div class="big">
-          <span x-text="nextLabel()"></span>
-          <span class="dot" :style="{background: color(state.next.pill)}"></span>
-          <span x-text="state.next.qty + ' × ' + label(state.next.pill)"></span>
+        <div>
+          <div class="hero-time" x-text="state.next.time"></div>
+          <div class="hero-sub">
+            <span class="cdot" :style="{background: color(state.next.pill)}"></span>
+            <span x-text="nextLabel() + ' · ' + state.next.qty + ' × ' + label(state.next.pill)"></span>
+          </div>
+          <div class="countdown" x-text="countdown()"></div>
         </div>
       </template>
-      <div class="big muted" x-show="!state.next">Nothing scheduled</div>
+      <div x-show="!state.next">
+        <div class="hero-time dim">—</div>
+        <div class="hero-sub muted">Nothing scheduled. Add a time in Schedule.</div>
+      </div>
     </div>
 
     <template x-for="c in state.containers.filter(c => c.refill_due)" :key="'r'+c.id">
-      <div class="card warnbar" @click="go('meds')">
-        ⚠ <b x-text="c.label"></b>: <span x-text="c.remaining + ' left' + (c.days_left !== null ? ' (~' + c.days_left + ' days)' : '')"></span>. Refill soon.
-      </div>
+      <button class="glass card warn-row" @click="go('meds')">
+        <span class="warn-icon" x-html="icon('alert')"></span>
+        <span class="grow"><b x-text="c.label"></b> is running low
+          <span class="muted" x-text="'· ' + c.remaining + ' left' + (c.days_left !== null ? ', about ' + c.days_left + ' days' : '')"></span></span>
+        <span class="chev" x-html="icon('chevron')"></span>
+      </button>
     </template>
 
-    <div class="grid3">
+    <div class="section-title">Containers</div>
+    <div class="tiles">
       <template x-for="c in state.containers" :key="c.id">
-        <button class="pillbtn" :style="{'--c': c.color}"
-                :disabled="state.busy || c.remaining <= 0"
-                @click="ask('Dispense ' + c.label + '?', 'One pill will be dispensed now.', 'Dispense', () => dispense(c.id))">
-          <span class="name" x-text="c.label"></span>
-          <span class="action">Dispense Now</span>
-          <span class="left" :class="{low: c.refill_due}" x-text="c.remaining <= 0 ? 'EMPTY' : c.remaining + ' left'"></span>
-        </button>
+        <div class="glass tile" :style="{'--c': c.color}">
+          <div class="ring" :style="{'--p': pct(c)}">
+            <svg viewBox="0 0 64 64"><circle class="track" cx="32" cy="32" r="27"/><circle class="fill" cx="32" cy="32" r="27"/></svg>
+            <div class="ring-num"><b x-text="c.remaining"></b><small>left</small></div>
+          </div>
+          <div class="tile-name" x-text="c.label"></div>
+          <button class="btn small tinted" :disabled="state.busy || c.remaining <= 0"
+                  @click="ask('Dispense ' + c.label + '?', 'One pill drops into the cup now.', 'Dispense', () => dispense(c.id))"
+                  x-text="state.busy === c.id ? 'Dropping…' : c.remaining <= 0 ? 'Empty' : 'Dispense'"></button>
+        </div>
       </template>
     </div>
   </section>
 
   <!-- ================= SCHEDULE ================= -->
-  <section x-show="tab==='schedule'">
-    <button class="primary wide" @click="openEditor(null)">+ Add time</button>
-    <p class="muted center" x-show="!state.schedule.length">No times yet.</p>
-    <template x-for="e in state.schedule" :key="e.id">
-      <div class="row" :class="{off: !e.enabled}">
-        <div class="time" x-text="e.time"></div>
-        <div class="who">
-          <span class="dot" :style="{background: color(e.pill)}"></span>
-          <div>
-            <div x-text="e.qty + ' × ' + label(e.pill)"></div>
-            <div class="muted small" x-text="daysText(e.days)"></div>
-          </div>
+  <section x-show="tab==='schedule'" class="stack">
+    <button class="btn primary wide" @click="openEditor(null)"><span x-html="icon('plus')"></span>Add a time</button>
+    <div class="glass list" x-show="state.schedule.length">
+      <template x-for="e in state.schedule" :key="e.id">
+        <div class="list-row" :class="{off: !e.enabled}">
+          <button class="row-main" @click="openEditor(e)">
+            <span class="time" x-text="e.time"></span>
+            <span class="row-text">
+              <span class="row-title"><span class="cdot" :style="{background: color(e.pill)}"></span><span x-text="e.qty + ' × ' + label(e.pill)"></span></span>
+              <span class="muted small" x-text="daysText(e.days)"></span>
+            </span>
+          </button>
+          <label class="switch"><input type="checkbox" :checked="e.enabled" @change="toggle(e)"><i></i></label>
         </div>
-        <button class="small" @click="toggle(e)" x-text="e.enabled ? 'On' : 'Off'" :class="{on: e.enabled}"></button>
-        <button class="small" @click="openEditor(e)">Edit</button>
-        <button class="small danger" @click="ask('Delete ' + e.time + '?', label(e.pill) + ' at ' + e.time + ' will be removed.', 'Delete', () => remove(e))">✕</button>
-      </div>
-    </template>
+      </template>
+    </div>
+    <div class="empty glass" x-show="!state.schedule.length">
+      <span x-html="icon('calendar')"></span>
+      <p>No times yet. Add when each pill should drop, or scan a label in Meds.</p>
+    </div>
   </section>
 
   <!-- ================= MEDS ================= -->
-  <section x-show="tab==='meds'">
+  <section x-show="tab==='meds'" class="stack">
     <template x-for="c in state.containers" :key="c.id">
-      <div class="card med" :style="{'--c': c.color}">
-        <div class="medhead">
-          <span class="dot" :style="{background: c.color}"></span>
+      <div class="glass card med" :style="{'--c': c.color}">
+        <div class="med-head">
+          <div class="pillmark" x-html="icon('pill')"></div>
           <div class="grow">
-            <div class="name" x-text="c.label"></div>
-            <div class="muted small" x-text="c.rx.instructions || (c.rx.name ? '' : 'No prescription set')"></div>
+            <div class="h2" x-text="c.label"></div>
+            <div class="muted small" x-text="c.rx.instructions || (c.rx.name ? 'No directions saved' : 'No prescription yet: scan the label')"></div>
           </div>
         </div>
         <div class="stats">
@@ -118,102 +151,196 @@
           <div><b x-text="c.days_left !== null ? c.days_left : '–'"></b><span>days</span></div>
           <div><b x-text="c.rx.refills_left"></b><span>refills</span></div>
         </div>
-        <div class="bar"><div :style="{width: Math.min(100, 100 * c.remaining / Math.max(1, c.rx.quantity)) + '%'}"></div></div>
-        <div class="muted small" x-show="c.refill_due" style="color: var(--warn)">
-          Running low<span x-show="c.runs_out" x-text="', runs out about ' + c.runs_out"></span>.
+        <div class="bar"><div :style="{width: pct(c) + '%'}"></div></div>
+        <div class="note-line warn" x-show="c.refill_due">
+          <span x-html="icon('alert')"></span>
+          <span>Running low<span x-show="c.runs_out" x-text="', runs out about ' + c.runs_out"></span></span>
         </div>
-        <div class="btns wrap">
-          <button class="small" @click="openRx(c)">Edit</button>
-          <button class="small" :disabled="!state.ocr || scanning" @click="pickImage(c)"
-                  x-text="scanning === c.id ? 'Reading…' : '📷 Scan label'"></button>
-          <button class="small" @click="adjust(c, -1)">−1</button>
-          <button class="small" @click="adjust(c, 1)">+1</button>
-          <button class="primary small" @click="openRefill(c)">Refill</button>
+        <div class="row-btns wrap">
+          <button class="btn glass-btn" @click="openRx(c)"><span x-html="icon('edit')"></span>Edit</button>
+          <button class="btn glass-btn" :disabled="!state.ocr || scanning" @click="pickImage(c)">
+            <span x-html="icon('camera')"></span><span x-text="scanning === c.id ? 'Reading…' : 'Scan label'"></span></button>
+          <div class="stepper glass-btn">
+            <button @click="adjust(c, -1)" aria-label="One less">−</button>
+            <button @click="adjust(c, 1)" aria-label="One more">+</button>
+          </div>
+          <button class="btn tinted" @click="openRefill(c)"><span x-html="icon('refill')"></span>Refill</button>
         </div>
       </div>
     </template>
-    <p class="muted center small" x-show="!state.ocr">Label scanning needs OCR on the Pi: sudo apt install tesseract-ocr</p>
+    <p class="footnote" x-show="!state.ocr">Label scanning needs OCR on the Pi: sudo apt install tesseract-ocr</p>
     <input type="file" accept="image/*" capture="environment" x-ref="file" hidden @change="scanPicked($event)">
   </section>
 
   <!-- ================= HISTORY ================= -->
-  <section x-show="tab==='history'">
-    <p class="muted center" x-show="!history.length">Nothing yet.</p>
-    <template x-for="(h, i) in history" :key="i">
-      <div class="row">
-        <div class="time small-time" x-text="fmt(h.ts)"></div>
-        <div class="who"><span class="dot" :style="{background: color(h.pill)}"></span><span x-text="h.name"></span></div>
-        <div class="tag" :class="h.status" x-text="statusText(h)"></div>
-      </div>
-    </template>
+  <section x-show="tab==='history'" class="stack">
+    <div class="empty glass" x-show="!history.length">
+      <span x-html="icon('history')"></span><p>Nothing yet.</p>
+    </div>
+    <div class="glass list" x-show="history.length">
+      <template x-for="(h, i) in history" :key="i">
+        <div class="list-row hist">
+          <span class="hist-icon" :class="h.status" x-html="icon(histIcon(h))"></span>
+          <span class="row-text">
+            <span class="row-title"><span class="cdot" :style="{background: color(h.pill)}"></span><span x-text="h.name"></span></span>
+            <span class="muted small" x-text="fmt(h.ts)"></span>
+          </span>
+          <span class="tag" :class="h.status" x-text="statusLabel(h)"></span>
+        </div>
+      </template>
+    </div>
   </section>
 
   <!-- ================= SETTINGS ================= -->
-  <section x-show="tab==='settings'">
-    <div class="card form">
-      <h3>Reminders</h3>
-      <label>Refill reminder at <input type="time" x-model="settingsForm.refill_reminder_time"></label>
-      <label>Warn when this many days are left <input type="number" min="0" max="60" x-model.number="settingsForm.refill_warn_days"></label>
-      <label>Beep again after (min) <input type="number" min="1" x-model.number="settingsForm.remind_after_min"></label>
-      <label>Alarm after (min) <input type="number" min="1" x-model.number="settingsForm.alarm_after_min"></label>
-      <label>Mark "not taken" after (min) <input type="number" min="5" x-model.number="settingsForm.missed_after_min"></label>
-      <label>While overdue, repeat the alert every (min, 0 = off) <input type="number" min="0" x-model.number="settingsForm.renotify_min"></label>
-      <button class="primary wide" @click="saveSettings()">Save</button>
+  <section x-show="tab==='settings'" class="stack">
+    <div class="group-title">Reminders</div>
+    <div class="glass list form">
+      <label class="list-row field"><span>Refill reminder at</span><input type="time" x-model="settingsForm.refill_reminder_time"></label>
+      <label class="list-row field"><span>Warn when days left ≤</span><input type="number" inputmode="numeric" min="0" max="60" x-model.number="settingsForm.refill_warn_days"></label>
+      <label class="list-row field"><span>Reminder beep after (min)</span><input type="number" inputmode="numeric" min="1" x-model.number="settingsForm.remind_after_min"></label>
+      <label class="list-row field"><span>Buzzer alarm after (min)</span><input type="number" inputmode="numeric" min="1" x-model.number="settingsForm.alarm_after_min"></label>
+      <label class="list-row field"><span>Repeat alert every (min)</span><input type="number" inputmode="numeric" min="0" x-model.number="settingsForm.renotify_min"></label>
+      <label class="list-row field"><span>"Not taken" after (min)</span><input type="number" inputmode="numeric" min="5" x-model.number="settingsForm.missed_after_min"></label>
     </div>
-    <div class="card form">
-      <h3>This phone</h3>
-      <label class="check"><input type="checkbox" x-model="soundOn" @change="saveLocal()"> Play sounds on this device when pills are ready</label>
-      <button class="wide" @click="enableBrowserNotes()" x-text="noteButton()"></button>
-      <p class="muted small">Alerts show in the app (bell and red banner). Pop-ups and sounds on this phone work while the app is open in the browser. Tip: "Add to Home screen" and keep it open.</p>
+    <button class="btn primary wide" @click="saveSettings()">Save reminders</button>
+
+    <div class="group-title">This phone</div>
+    <div class="glass list">
+      <label class="list-row"><span class="grow">Sounds when pills are ready</span>
+        <span class="switch"><input type="checkbox" x-model="soundOn" @change="saveLocal()"><i></i></span></label>
+      <button class="list-row" @click="enableBrowserNotes()"><span class="grow" x-text="noteButton()"></span><span class="chev" x-html="icon('chevron')"></span></button>
     </div>
-    <div class="card form">
-      <h3>Tests</h3>
-      <div class="btns">
-        <button @click="post('/api/test/beep'); beep('dose'); say('Beep sent')">Test speaker</button>
-        <button @click="post('/api/test/notify'); say('Notification sent')">Test notification</button>
+    <p class="footnote">Alerts always show in the app (bell and banner). Pop-ups and sounds work while the app is open: add it to the Home Screen and keep it open.</p>
+
+    <div class="group-title">Device</div>
+    <div class="glass list">
+      <button class="list-row" @click="go('admin')"><span class="row-icon" x-html="icon('bolt')"></span><span class="grow">Admin &amp; demo panel</span><span class="chev" x-html="icon('chevron')"></span></button>
+      <div class="list-row"><span class="grow muted">Hardware</span><span x-text="state.driver === 'sim' ? 'Simulation' : 'Real (GPIO)'"></span></div>
+      <div class="list-row"><span class="grow muted">Label scanning</span><span x-text="state.ocr ? 'Ready' : 'Not installed'"></span></div>
+    </div>
+    <p class="footnote">Class prototype. Not for real medication.</p>
+  </section>
+
+  <!-- ================= ADMIN / DEMO ================= -->
+  <section x-show="tab==='admin'" class="stack">
+    <button class="back" @click="go('settings')"><span x-html="icon('back')"></span>Settings</button>
+
+    <div class="glass card">
+      <div class="card-head"><span class="row-icon" x-html="icon('forward')"></span><b>Demo time</b></div>
+      <div class="admin-clock" x-text="clock"></div>
+      <div class="muted small" x-text="state.time_offset ? 'Demo time: ' + offsetText() + ' ahead of real time' : 'Real time'"></div>
+      <div class="chip-grid">
+        <button class="btn glass-btn" @click="skip(5)">+5 min</button>
+        <button class="btn glass-btn" @click="skip(20)">+20 min</button>
+        <button class="btn glass-btn" @click="skip(60)">+1 hour</button>
+        <button class="btn tinted" @click="skipNext()">Next dose</button>
       </div>
-      <p class="muted small">Driver: <span x-text="state.driver"></span>. OCR: <span x-text="state.ocr ? 'ready' : 'not installed'"></span>.</p>
+      <button class="btn glass-btn wide" x-show="state.time_offset" @click="resetTime()">Back to real time</button>
+      <p class="footnote left">Skipping never jumps over a dose: it stops right at it so the dose drops. +20 min after a drop sets off the buzzer.</p>
     </div>
-    <p class="muted center small">Class prototype. Not for real medication.</p>
+
+    <div class="glass card">
+      <div class="card-head"><span class="row-icon" x-html="icon('pill')"></span><b>Fake sensor input</b></div>
+      <p class="muted small">Use these if the piezo misbehaves during a demo. They follow the same path as the real sensor.</p>
+      <div class="drop-grid">
+        <template x-for="c in state.containers" :key="'d'+c.id">
+          <button class="btn glass-btn drop-btn" :style="{'--c': c.color}" @click="fakeDrop(c)">
+            <span class="cdot"></span><span x-text="'Pill drop · ' + c.label"></span></button>
+        </template>
+      </div>
+      <button class="btn primary green wide" :disabled="!state.pending.length" @click="fakePickup()">
+        <span x-html="icon('check')"></span>Cup picked up (I took it)</button>
+      <label class="list-row bare"><span class="grow">Trust the motor<small class="muted block">Count a pill even if the drop sensor hears nothing</small></span>
+        <span class="switch"><input type="checkbox" :checked="admin.drop_override" @change="setOverride($event.target.checked)"><i></i></span></label>
+    </div>
+
+    <div class="glass card">
+      <div class="card-head"><span class="row-icon" x-html="icon('bell')"></span><b>Notifications &amp; buzzer</b></div>
+      <div class="chip-grid">
+        <template x-for="k in noteKinds" :key="k[0]">
+          <button class="btn glass-btn small" @click="fakeNote(k[0])" x-text="k[1]"></button>
+        </template>
+      </div>
+      <div class="row-btns">
+        <button class="btn glass-btn grow" @click="buzz('beep')"><span x-html="icon('speaker')"></span>Beep</button>
+        <button class="btn glass-btn grow danger-text" @click="buzz('alarm')"><span x-html="icon('speaker')"></span>Alarm 5 s</button>
+      </div>
+    </div>
+
+    <div class="glass card">
+      <div class="card-head"><span class="row-icon" x-html="icon('screen')"></span><b>LCD</b>
+        <span class="pill-chip" :class="admin.lcd && admin.lcd.connected ? 'ok' : ''" x-text="lcdStatus()"></span></div>
+      <div class="lcd" :class="{low: state.lcd && state.lcd.low}">
+        <div x-text="lcdLine(0)"></div><div x-text="lcdLine(1)"></div>
+      </div>
+      <div class="muted small" x-show="state.lcd && state.lcd.low">Low on pills: the red LED is on.</div>
+      <div class="lcd-form">
+        <input maxlength="16" placeholder="Line 1" x-model="lcdText[0]">
+        <input maxlength="16" placeholder="Line 2" x-model="lcdText[1]">
+        <button class="btn tinted" @click="lcdShow()">Show</button>
+      </div>
+    </div>
+
+    <div class="glass card">
+      <div class="card-head"><span class="row-icon" x-html="icon('chip')"></span><b>Hardware status</b></div>
+      <div class="kv"><span>Driver</span><b x-text="admin.driver === 'sim' ? 'Simulation' : 'Real (GPIO)'"></b></div>
+      <div class="kv"><span>Drop sensor</span><b x-text="onOff(admin.drop_sensor)"></b></div>
+      <div class="kv"><span>Pickup sensor</span><b x-text="onOff(admin.pickup_sensor)"></b></div>
+      <div class="kv"><span>Buzzer</span><b x-text="onOff(admin.buzzer)"></b></div>
+      <template x-for="(m, id) in admin.motors || {}" :key="id">
+        <div class="kv"><span x-text="'Motor · ' + label(id)"></span>
+          <b x-text="m.seconds_per_rev ? m.degrees + '° · ' + m.seconds_per_rev + ' s/turn' : 'not calibrated'"></b></div>
+      </template>
+    </div>
+
+    <button class="btn glass-btn wide danger-text" @click="ask('Clear demo data?', 'Waiting doses, history and notifications are deleted. Prescriptions and the schedule stay.', 'Clear', () => clearDemo())">
+      <span x-html="icon('trash')"></span>Clear demo data</button>
   </section>
 </main>
 
-<nav>
+<nav class="tabbar">
   <template x-for="t in tabs" :key="t[0]">
-    <button :class="{active: tab===t[0]}" @click="go(t[0])"><span x-text="t[1]"></span></button>
+    <button :class="{active: tab===t[0] || (t[0]==='settings' && tab==='admin')}" @click="go(t[0])">
+      <span x-html="icon(t[2])"></span><small x-text="t[1]"></small>
+    </button>
   </template>
 </nav>
 
 <!-- schedule editor -->
-<div class="overlay" x-show="editor" @click.self="editor=null">
-  <div class="modal" x-show="editor">
-    <h2 x-text="editor && editor.id ? 'Edit time' : 'New time'"></h2>
+<div class="sheet-wrap" x-show="editor" x-transition.opacity @click.self="editor=null">
+  <div class="sheet" x-show="editor" x-transition:enter="sheet-in" x-transition:leave="sheet-out">
+    <div class="grabber"></div>
     <template x-if="editor">
       <div>
-        <div class="stepper">
-          <div><button @click="step('h', 1)">▲</button><div class="num" x-text="pad(editor.h)"></div><button @click="step('h', -1)">▼</button></div>
+        <div class="sheet-head"><h2 x-text="editor.id ? 'Edit time' : 'New time'"></h2>
+          <button class="btn small glass-btn" @click="editor=null">Cancel</button></div>
+        <div class="timepick glass">
+          <div><button @click="step('h', 1)" x-html="icon('up')"></button><div class="num" x-text="pad(editor.h)"></div><button @click="step('h', -1)" x-html="icon('down')"></button></div>
           <div class="colon">:</div>
-          <div><button @click="step('m', 5)">▲</button><div class="num" x-text="pad(editor.m)"></div><button @click="step('m', -5)">▼</button></div>
+          <div><button @click="step('m', 5)" x-html="icon('up')"></button><div class="num" x-text="pad(editor.m)"></div><button @click="step('m', -5)" x-html="icon('down')"></button></div>
         </div>
-        <div class="choose">
+        <div class="field-label">Container</div>
+        <div class="seg">
           <template x-for="c in state.containers" :key="c.id">
-            <button :style="{'--c': c.color}" :class="{sel: editor.pill===c.id}" @click="editor.pill=c.id; editor.qty = c.rx.dose_qty" x-text="c.label"></button>
+            <button :style="{'--c': c.color}" :class="{sel: editor.pill===c.id}" @click="editor.pill=c.id; editor.qty = c.rx.dose_qty">
+              <span class="cdot"></span><span x-text="c.label"></span></button>
           </template>
         </div>
-        <div class="qty">
-          <span>Pills per dose</span>
-          <button class="small" @click="editor.qty = Math.max(1, editor.qty - 1)">−</button>
+        <div class="field-label">Pills each time</div>
+        <div class="qty glass">
+          <button @click="editor.qty = Math.max(1, editor.qty - 1)">−</button>
           <b x-text="editor.qty"></b>
-          <button class="small" @click="editor.qty = Math.min(10, editor.qty + 1)">+</button>
+          <button @click="editor.qty = Math.min(10, editor.qty + 1)">+</button>
         </div>
+        <div class="field-label">Days</div>
         <div class="days">
           <template x-for="(d, i) in dayNames" :key="i">
-            <button class="small" :class="{sel: editor.days.includes(i)}" @click="toggleDay(i)" x-text="d"></button>
+            <button :class="{sel: editor.days.includes(i)}" @click="toggleDay(i)" x-text="d"></button>
           </template>
         </div>
-        <div class="btns">
-          <button @click="editor=null">Cancel</button>
-          <button class="primary" @click="saveEditor()">Save</button>
+        <div class="row-btns">
+          <button class="btn glass-btn danger-text" x-show="editor.id" @click="ask('Delete ' + pad(editor.h) + ':' + pad(editor.m) + '?', 'This time is removed from the schedule.', 'Delete', () => { remove({id: editor.id}); editor = null })"><span x-html="icon('trash')"></span></button>
+          <button class="btn primary grow" @click="saveEditor()">Save</button>
         </div>
       </div>
     </template>
@@ -221,92 +348,99 @@
 </div>
 
 <!-- prescription editor (also shows scan results) -->
-<div class="overlay" x-show="rx" @click.self="rx=null">
-  <div class="modal" x-show="rx">
+<div class="sheet-wrap" x-show="rx" x-transition.opacity @click.self="rx=null">
+  <div class="sheet tall" x-show="rx" x-transition:enter="sheet-in" x-transition:leave="sheet-out">
+    <div class="grabber"></div>
     <template x-if="rx">
       <div class="form">
-        <h2 x-text="rx.scan ? 'Check the scanned label' : 'Prescription'"></h2>
+        <div class="sheet-head"><h2 x-text="rx.scan ? 'Check the label' : 'Prescription'"></h2>
+          <button class="btn small glass-btn" @click="rx=null">Cancel</button></div>
         <template x-if="rx.scan">
-          <div class="scaninfo">
-            <template x-for="w in rx.scan.warnings"><div class="warnline" x-text="'⚠ ' + w"></div></template>
-            <div class="muted small" x-show="!rx.scan.warnings.length">Read OK. Check every field before saving.</div>
+          <div class="scaninfo glass">
+            <template x-for="w in rx.scan.warnings"><div class="note-line warn"><span x-html="icon('alert')"></span><span x-text="w"></span></div></template>
+            <div class="note-line ok" x-show="!rx.scan.warnings.length"><span x-html="icon('check')"></span><span>Read OK. Check every field before saving.</span></div>
           </div>
         </template>
-        <label>Medication <input x-model="rx.f.name" placeholder="e.g. Metformin"></label>
-        <label>Strength <input x-model="rx.f.strength" placeholder="e.g. 500 mg"></label>
-        <label>Directions <textarea rows="2" x-model="rx.f.instructions"></textarea></label>
-        <div class="two">
-          <label>Pills per dose <input type="number" min="1" x-model.number="rx.f.dose_qty"></label>
-          <label>Qty per fill <input type="number" min="0" x-model.number="rx.f.quantity"></label>
+        <div class="glass list">
+          <label class="list-row field"><span>Medication</span><input x-model="rx.f.name" placeholder="Metformin"></label>
+          <label class="list-row field"><span>Strength</span><input x-model="rx.f.strength" placeholder="500 mg"></label>
+          <label class="list-row field col"><span>Directions</span><textarea rows="2" x-model="rx.f.instructions"></textarea></label>
         </div>
-        <div class="two">
-          <label>Pills left now <input type="number" min="0" x-model.number="rx.f.remaining"></label>
-          <label>Refills left <input type="number" min="0" x-model.number="rx.f.refills_left"></label>
+        <div class="glass list">
+          <label class="list-row field"><span>Pills per dose</span><input type="number" inputmode="numeric" min="1" x-model.number="rx.f.dose_qty"></label>
+          <label class="list-row field"><span>Quantity per fill</span><input type="number" inputmode="numeric" min="0" x-model.number="rx.f.quantity"></label>
+          <label class="list-row field"><span>Pills left now</span><input type="number" inputmode="numeric" min="0" x-model.number="rx.f.remaining"></label>
+          <label class="list-row field"><span>Refills left</span><input type="number" inputmode="numeric" min="0" x-model.number="rx.f.refills_left"></label>
         </div>
-        <label>Rx number <input x-model="rx.f.rx_number"></label>
-        <label>Prescriber <input x-model="rx.f.prescriber"></label>
-        <label>Pharmacy <input x-model="rx.f.pharmacy"></label>
-        <label>Filled on <input x-model="rx.f.filled_on" placeholder="YYYY-MM-DD"></label>
+        <div class="glass list">
+          <label class="list-row field"><span>Rx number</span><input x-model="rx.f.rx_number"></label>
+          <label class="list-row field"><span>Prescriber</span><input x-model="rx.f.prescriber"></label>
+          <label class="list-row field"><span>Pharmacy</span><input x-model="rx.f.pharmacy"></label>
+          <label class="list-row field"><span>Filled on</span><input x-model="rx.f.filled_on" placeholder="YYYY-MM-DD"></label>
+        </div>
         <template x-if="rx.scan && rx.scan.times.length">
-          <label class="check"><input type="checkbox" x-model="rx.applyTimes">
-            <span x-text="'Replace this container\'s schedule with ' + rx.scan.times.join(', ')"></span></label>
+          <label class="list-row bare"><span class="grow" x-text="'Set this container\'s schedule to ' + rx.scan.times.join(', ')"></span>
+            <span class="switch"><input type="checkbox" x-model="rx.applyTimes"><i></i></span></label>
         </template>
         <details x-show="rx.scan" class="small"><summary>Text read from the label</summary><pre x-text="rx.scan && rx.scan.text"></pre></details>
-        <div class="btns">
-          <button @click="rx=null">Cancel</button>
-          <button class="primary" @click="saveRx()">Save</button>
-        </div>
+        <button class="btn primary wide" @click="saveRx()">Save</button>
       </div>
     </template>
   </div>
 </div>
 
 <!-- refill -->
-<div class="overlay" x-show="refill" @click.self="refill=null">
-  <div class="modal" x-show="refill">
+<div class="sheet-wrap" x-show="refill" x-transition.opacity @click.self="refill=null">
+  <div class="sheet" x-show="refill" x-transition:enter="sheet-in" x-transition:leave="sheet-out">
+    <div class="grabber"></div>
     <template x-if="refill">
       <div class="form">
-        <h2 x-text="'Refill ' + refill.label"></h2>
-        <label>Pills now in the container <input type="number" min="0" x-model.number="refill.count"></label>
-        <label class="check" x-show="refill.refills_left > 0"><input type="checkbox" x-model="refill.use_refill">
-          <span x-text="'This was a pharmacy refill (' + refill.refills_left + ' left → ' + (refill.refills_left - 1) + ')'"></span></label>
-        <p class="muted small">Only confirm once the container is really filled.</p>
-        <div class="btns">
-          <button @click="refill=null">Cancel</button>
-          <button class="primary" @click="saveRefill()">Refill</button>
+        <div class="sheet-head"><h2 x-text="'Refill ' + refill.label"></h2>
+          <button class="btn small glass-btn" @click="refill=null">Cancel</button></div>
+        <div class="glass list">
+          <label class="list-row field"><span>Pills now in the container</span><input type="number" inputmode="numeric" min="0" x-model.number="refill.count"></label>
+          <label class="list-row" x-show="refill.refills_left > 0"><span class="grow" x-text="'Pharmacy refill (' + refill.refills_left + ' left → ' + (refill.refills_left - 1) + ')'"></span>
+            <span class="switch"><input type="checkbox" x-model="refill.use_refill"><i></i></span></label>
         </div>
+        <p class="footnote left">Only confirm once the container is really filled.</p>
+        <button class="btn primary wide" @click="saveRefill()">Refill</button>
       </div>
     </template>
   </div>
 </div>
 
 <!-- notifications -->
-<div class="overlay" x-show="notesOpen" @click.self="notesOpen=false">
-  <div class="modal" x-show="notesOpen">
-    <h2>Notifications</h2>
-    <p class="muted" x-show="!notes.length">Nothing yet.</p>
+<div class="sheet-wrap" x-show="notesOpen" x-transition.opacity @click.self="notesOpen=false">
+  <div class="sheet tall" x-show="notesOpen" x-transition:enter="sheet-in" x-transition:leave="sheet-out">
+    <div class="grabber"></div>
+    <div class="sheet-head"><h2>Notifications</h2><button class="btn small glass-btn" @click="notesOpen=false">Done</button></div>
+    <div class="empty" x-show="!notes.length"><span x-html="icon('bell')"></span><p>Nothing yet.</p></div>
     <template x-for="n in notes" :key="n.id">
-      <div class="note" :class="[n.kind, {unread: !n.read}]">
-        <div class="ntitle"><b x-text="n.title"></b><span class="muted small" x-text="fmt(n.ts)"></span></div>
-        <div x-text="n.message"></div>
+      <div class="glass note" :class="[n.kind, {unread: !n.read}]">
+        <span class="note-icon" x-html="icon(noteIcon(n.kind))"></span>
+        <div class="grow">
+          <div class="ntitle"><b x-text="n.title"></b><span class="muted small" x-text="fmt(n.ts)"></span></div>
+          <div class="nmsg" x-text="n.message"></div>
+        </div>
       </div>
     </template>
-    <div class="btns"><button class="primary" @click="notesOpen=false">Close</button></div>
   </div>
 </div>
 
 <!-- confirm -->
-<div class="overlay" x-show="confirm" @click.self="confirm=null">
-  <div class="modal" x-show="confirm">
-    <h2 x-text="confirm && confirm.title"></h2>
+<div class="sheet-wrap center" x-show="confirm" x-transition.opacity @click.self="confirm=null">
+  <div class="alert glass" x-show="confirm" x-transition.scale.95>
+    <h3 x-text="confirm && confirm.title"></h3>
     <p x-text="confirm && confirm.text"></p>
-    <div class="btns">
+    <div class="alert-btns">
       <button @click="confirm=null">Cancel</button>
-      <button class="primary" @click="confirmOk()" x-text="confirm && confirm.ok"></button>
+      <button class="strong" @click="confirmOk()" x-text="confirm && confirm.ok"></button>
     </div>
   </div>
 </div>
 
-<div class="toast" :class="toast.kind" x-show="toast.text" x-text="toast.text" x-transition></div>
+<div class="toast glass" :class="toast.kind" x-show="toast.text" x-transition>
+  <span x-html="icon(toast.kind === 'bad' ? 'alert' : 'check')"></span><span x-text="toast.text"></span>
+</div>
 </body>
 </html>

@@ -216,10 +216,10 @@ class DoseAlertTest(unittest.TestCase):
         from app import doses, notify
         t0 = datetime(2026, 1, 1, 8, 0)
         doses.create("pill1", 1, 1, now=t0)
-        for minute in (16, 20, 26, 37):               # alarm at 15, then every 10 min
+        for minute in (21, 25, 31, 42):               # alarm at 20, then every 10 min
             doses.check(t0 + timedelta(minutes=minute))
         alarms = [n for n in notify.all_() if n["kind"] == "alarm"]
-        self.assertEqual(len(alarms), 3)               # at 16, 26 and 37 (not 20)
+        self.assertEqual(len(alarms), 3)               # at 21, 31 and 42 (not 25)
 
 
 if __name__ == "__main__":

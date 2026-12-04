@@ -38,19 +38,20 @@ Then open `https://<pi-name>.<your-tailnet>.ts.net/` on the phone (tailnet devic
 - **Meds:** one prescription per container: name, strength, directions, pills per dose, quantity per fill, refills left, Rx number, prescriber, pharmacy. It shows pills **left**, pills **used**, **days of supply** left (worked out from the schedule) and when it runs out. *Refill* when a new bottle goes in, or *-1 / +1* to correct the count.
 - **Scan label:** take a photo of the pharmacy label with the phone. The Pi reads it with OCR (Tesseract, offline) and fills the prescription form: name, strength, directions, pills per dose, quantity, refills, Rx #, prescriber, pharmacy, date. It also suggests times ("twice daily" means 08:00 and 20:00). **You review every field before saving**; nothing is scheduled without a tick. The photo is deleted right after reading. Works best on a flat, well-lit, straight-on photo of a printed label.
 - **History:** every dispense, taken, skipped and not-taken dose, and problems.
-- **Settings:** refill reminder time, warning threshold, the reminder/alarm/not-taken timings, sound and notifications on this phone, and test buttons.
+- **Settings:** refill reminder time, warning threshold, the reminder/alarm/not-taken timings, sound and notifications on this phone.
+- **Admin & demo panel** (Settings > Admin): skip the app's clock ahead (+5 / +20 min, +1 h, next dose), fake a pill drop or a cup pickup, send sample notifications, beep or sound the buzzer, put a message on the LCD (with a live preview), see which sensors work, a *Trust the motor* override for a flaky drop sensor, and *Clear demo data*. See the guide, step 15.
 
 ### Dose reminders and alarm
 
-When a scheduled dose is dispensed, an in-app notification is sent (and the optional speaker beeps). If it isn't marked taken:
+When a scheduled dose drops (confirmed by the piezo hearing the pill land), the buzzer beeps, the LCD shows "Pills ready" and a notification is sent. After a 2-second cool-off, any vibration on the piezo (the cup being picked up) marks it **taken**, as does *I took it* in the app. If it isn't taken:
 
 | After (default) | What happens |
 |-----------------|--------------|
 | 5 min | reminder beep + notification |
-| 15 min | **alarm**: red banner on every screen, header turns red, repeated every 10 min |
+| 20 min | **buzzer alarm**, red banner on every screen, LCD flashes "TAKE YOUR PILLS!", repeated every 10 min |
 | 60 min | dose logged as **not taken**, alarm off, notification |
 
-*I took it* in the app stops it. All timings are in Settings.
+A pickup or *I took it* stops it. All timings are in Settings.
 
 ### Refill reminders
 
@@ -66,11 +67,12 @@ Times use the Pi's clock. Set the timezone with `sudo raspi-config` > Localisati
 
 ## Hardware
 
-Build: 3 x N20 motors on 2 x L9110S boards + a piezo film sensor wired straight to GPIO5 with two resistors on the breadboard, all powered by the Pi. (An amplifier version, MCP6002 + ADS1015, is in the guide's appendix.) **Step-by-step wiring, with a test after each step: `docs/hardware-guide.md`.**
+Build: 3 x N20 motors on 2 x L9110S boards, a piezo film sensor wired straight to GPIO5 with two resistors, a 16x2 LCD (I2C), an MH-FMD buzzer and a red low-stock LED, all powered by the Pi. (An amplifier version, MCP6002 + ADS1015, is in the guide's appendix.) **Step-by-step wiring, with a test after each step: `docs/hardware-guide.md`.**
 
-- **Tests:** `python3 tools/hw_test.py motor left | motors | show | calibrate | tune | step | piezo | piezo-calibrate | dispense | pickup-calibrate | pickup | lcd-scan | lcd | lcd-pins | speaker`. Use `all` with calibrate, tune and step to do all three motors.
+- **Tests:** `python3 tools/hw_test.py motor left | motors | show | calibrate | tune | step | piezo | piezo-calibrate | dispense | pickup-calibrate | pickup | lcd-scan | lcd | lcd-pins | speaker | led`. Use `all` with calibrate, tune and step to do all three motors.
 - **Real mode:** `PILL_DRIVER=gpio` in `data/pill.env`, then `./install.sh`. Motors make timed moves (each motor's angle and speed are calibrated separately and saved in `data/calibration.json`), one at a time with a soft start. The piezo confirms each pill; if no drop is heard, the app reports "Nothing came out" and doesn't count it. While a dose waits, the piezo also listens for the cup being **picked up**: that marks the dose taken. No pickup = the usual reminder, alarm and *not taken* alerts.
-- **Driver code:** `app/hardware.py` (`GpioDriver`) and `app/piezo.py`.
+- **LCD:** shows the next dose, "Pills ready" / "TAKE YOUR PILLS!", and a LOW screen for each container running low (the red LED lights too; the LCD's backlight can't change colour). Runs automatically with `PILL_DRIVER=gpio`.
+- **Driver code:** `app/hardware.py` (`GpioDriver`), `app/piezo.py`, `app/lcd.py`, `app/display.py` (what the LCD shows).
 
 ## Config
 
@@ -101,6 +103,8 @@ Open http://127.0.0.1:5000. Run the tests with `venv/bin/python -m unittest`. Fo
 | `app/prescriptions.py` | prescriptions, pill counts, days of supply, refill reminders |
 | `app/doses.py` | doses waiting to be taken: reminder, alarm, not taken |
 | `app/notify.py` | in-app notifications |
+| `app/clock.py` | the app's clock (demo time can run ahead) |
+| `app/display.py` | what the LCD shows, and the low-stock LED |
 | `app/ocr.py` | label scanning: Tesseract OCR and the label parser |
 | `app/scheduler.py` | background schedule checker |
 | `app/storage.py` | JSON files with safe writes (temp file then rename) |
