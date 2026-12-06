@@ -357,7 +357,7 @@ pre { white-space: pre-wrap; font-size: 13px; background: rgba(0,0,0,.3); paddin
 .warn-kv b { color: var(--orange); text-align: right; font-weight: 600; }
 
 /* admin: tabs + tools */
-.seg-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 999px; }
+.seg-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 4px; border-radius: 999px; }
 .seg-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 5px; border-radius: 999px;
   font-size: 12px; font-weight: 650; color: var(--muted); }
 .seg-tabs button .ico { width: 20px; height: 20px; }
@@ -397,3 +397,15 @@ details.more summary { color: #64b5ff; font-weight: 600; cursor: pointer; }
 html { -webkit-text-size-adjust: 100%; }
 button, .tabbar, .seg-tabs, .chip { -webkit-user-select: none; user-select: none; }
 body { overscroll-behavior-y: none; }
+
+/* admin: debug */
+.grow-input { flex: 1; min-width: 0; width: auto !important; height: 44px !important; }
+.mono, .term { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.term { margin: 0; max-height: 60vh; overflow: auto; font-size: 12.5px; line-height: 1.45; color: #d7f5dc;
+  background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.08); white-space: pre-wrap; word-break: break-word; }
+.hist-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+.hist-chips button { font: 12px ui-monospace, Menlo, monospace; padding: 5px 10px; border-radius: 999px; background: rgba(255,255,255,.08);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: .92em; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 6px; }
+.toast { font-size: 15px; line-height: 1.3; border-radius: 22px; width: max-content; max-width: min(92vw, 520px); }
+.term { white-space: pre; word-break: normal; overflow-x: auto; }

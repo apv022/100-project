@@ -55,7 +55,9 @@ function dispenser() {
     lcdText: ['', ''],
     nudge: 2,
     adminTab: 'demo',
-    adminTabs: [['demo', 'Demo', 'forward'], ['motors', 'Motors', 'refill'], ['sensor', 'Sensor', 'drop'], ['devices', 'Devices', 'chip']],
+    adminTabs: [['demo', 'Demo', 'forward'], ['motors', 'Motors', 'refill'], ['sensor', 'Sensor', 'drop'],
+                ['devices', 'Devices', 'chip'], ['debug', 'Debug', 'bolt']],
+    dbg: { diagnostics: [], token: null, password: '', cmd: '', out: null, history: [], hi: -1 },
     beeps: [['dose', 'Dose ready'], ['reminder', 'Reminder'], ['alarm', 'Alarm'], ['error', 'Error'], ['test', 'Test']],
     working: null,
     turnsIn: {},
@@ -98,16 +100,16 @@ function dispenser() {
     },
 
     async api(method, url, body) {
-      const opts = { method };
+      const opts = { method, headers: { 'X-PillPal': '1' } };
       if (body instanceof FormData) opts.body = body;
       else if (body !== undefined) {
-        opts.headers = { 'Content-Type': 'application/json' };
+        opts.headers['Content-Type'] = 'application/json';
         opts.body = JSON.stringify(body);
       }
       const r = await fetch(url, opts);
       let data = null;
       try { data = await r.json(); } catch (e) { /* empty body */ }
-      return { ok: r.ok, data };
+      return { ok: r.ok, status: r.status, data };
     },
     post(url, body) { return this.api('POST', url, body); },
 
@@ -461,6 +463,7 @@ function dispenser() {
       if (t !== 'sensor') this.live.on = false;
       this.adminTab = t;
       if (t === 'sensor') this.calStep('state', true);
+      if (t === 'debug') this.loadDebug();
       if (t === 'motors') {
         for (const [id, m] of Object.entries(this.admin.motors || {})) {
           if (this.sprIn[id] === undefined && m.seconds_per_rev) this.sprIn[id] = m.seconds_per_rev;
@@ -550,6 +553,59 @@ function dispenser() {
     },
     beepPattern(p) { this.hw({ action: 'beep', pattern: p }); this.beep(p === 'alarm' ? 'alarm' : 'dose'); },
     async i2cScan() { this.scan = await this.hw({ action: 'i2c_scan' }); },
+
+    // ---- admin: debug (diagnostics + shell)
+    async loadDebug() {
+      try { this.dbg.token = sessionStorage.getItem('pillpalShell'); } catch (e) { /* ignore */ }
+      try { this.dbg.history = JSON.parse(localStorage.getItem('pillpalShellHist') || '[]'); } catch (e) { /* ignore */ }
+      const r = await this.api('GET', '/api/admin/debug');
+      if (r.ok) Object.assign(this.dbg, r.data);
+    },
+    async diag(name) {
+      this.working = 'diag';
+      try {
+        const r = await this.post('/api/admin/debug', { diagnostic: name });
+        if (!r.ok) return this.fail(r, 'Could not run it');
+        this.dbg.out = r.data;
+      } finally { this.working = null; }
+    },
+    async unlockShell() {
+      this.working = 'unlock';
+      try {
+        const r = await this.post('/api/admin/debug', { password: this.dbg.password });
+        this.dbg.password = '';
+        if (!r.ok) return this.fail(r, 'Wrong password');
+        this.dbg.token = r.data.token;
+        try { sessionStorage.setItem('pillpalShell', r.data.token); } catch (e) { /* ignore */ }
+        this.say('Shell unlocked', 'ok');
+      } finally { this.working = null; }
+    },
+    async runShell() {
+      const cmd = (this.dbg.cmd || '').trim();
+      if (!cmd) return;
+      this.working = 'shell';
+      try {
+        const r = await this.post('/api/admin/debug', { cmd, token: this.dbg.token });
+        if (r.status === 403 || (!r.ok && r.data && /Locked/.test(r.data.error || ''))) { this.dbg.token = null; return this.fail(r, 'Locked'); }
+        if (!r.ok) return this.fail(r, 'Could not run it');
+        this.dbg.out = { title: '$ ' + cmd, ...r.data };
+        this.dbg.history = [cmd, ...this.dbg.history.filter(h => h !== cmd)].slice(0, 20);
+        this.dbg.hi = -1;
+        this.dbg.cmd = '';
+        try { localStorage.setItem('pillpalShellHist', JSON.stringify(this.dbg.history)); } catch (e) { /* ignore */ }
+      } finally { this.working = null; }
+    },
+    histStep(d) {
+      const h = this.dbg.history;
+      if (!h.length) return;
+      this.dbg.hi = Math.max(-1, Math.min(h.length - 1, this.dbg.hi + d));
+      this.dbg.cmd = this.dbg.hi < 0 ? '' : h[this.dbg.hi];
+    },
+    async lockShell() {
+      await this.post('/api/admin/debug', { lock: true, token: this.dbg.token });
+      this.dbg.token = null;
+      try { sessionStorage.removeItem('pillpalShell'); } catch (e) { /* ignore */ }
+    },
     motorText(id) {
       const m = (this.admin.motors || {})[id];
       if (!m) return '';

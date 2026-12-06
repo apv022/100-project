@@ -395,6 +395,54 @@
       </div>
     </div></template>
 
+    <!-- ---------- DEBUG ---------- -->
+    <template x-if="adminTab === 'debug'"><div class="stack">
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('chip')"></span><b>Diagnostics</b></div>
+        <div class="chip-grid">
+          <template x-for="d in dbg.diagnostics" :key="d.name">
+            <button class="btn glass-btn small" :disabled="!!working" @click="diag(d.name)" x-text="d.title"></button>
+          </template>
+        </div>
+      </div>
+
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('bolt')"></span><b>Shell</b>
+          <span class="pill-chip" :class="dbg.token ? 'ok' : ''" x-text="dbg.token ? 'Unlocked' : 'Locked'"></span></div>
+        <template x-if="!dbg.token">
+          <div>
+            <p class="muted small" x-text="'Runs commands on the Pi. Enter the ' + (dbg.account || 'root') + ' password to unlock it for ' + (dbg.unlock_minutes || 15) + ' minutes.'"></p>
+            <form class="inline-form" @submit.prevent="unlockShell()">
+              <input class="grow-input" type="password" autocomplete="current-password" placeholder="root password" x-model="dbg.password">
+              <button class="btn small tinted" :disabled="!!working" x-text="working === 'unlock' ? 'Checking…' : 'Unlock'"></button>
+            </form>
+          </div>
+        </template>
+        <template x-if="dbg.token">
+          <div>
+            <form class="inline-form" @submit.prevent="runShell()">
+              <input class="grow-input mono" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. ls data" x-model="dbg.cmd"
+                     @keydown.arrow-up.prevent="histStep(1)" @keydown.arrow-down.prevent="histStep(-1)">
+              <button class="btn small tinted" :disabled="!!working" x-text="working === 'shell' ? '…' : 'Run'"></button>
+            </form>
+            <div class="hist-chips" x-show="dbg.history.length">
+              <template x-for="(h, i) in dbg.history.slice(0, 6)" :key="i"><button @click="dbg.cmd = h" x-text="h"></button></template>
+            </div>
+            <button class="btn small glass-btn" @click="lockShell()">Lock</button>
+          </div>
+        </template>
+        <p class="footnote left">One command at a time, up to 60 s, as the app's user (use <code>sudo</code> for root). No interactive programs (nano, top): use <code>cat</code>, <code>tail</code>, <code>top -bn1</code>. Every command is written to the app's log.</p>
+      </div>
+
+      <template x-if="dbg.out">
+        <div class="glass card">
+          <div class="card-head"><b x-text="dbg.out.title"></b>
+            <span class="pill-chip" :class="dbg.out.code === 0 ? 'ok' : ''" x-text="'exit ' + dbg.out.code"></span></div>
+          <pre class="term" x-text="dbg.out.output"></pre>
+        </div>
+      </template>
+    </div></template>
+
     <!-- ---------- DEVICES ---------- -->
     <template x-if="adminTab === 'devices'"><div class="stack">
       <div class="glass card">

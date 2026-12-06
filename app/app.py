@@ -450,6 +450,43 @@ def create_app(start_scheduler=True):
         return {"ok": True, "found": [{"addr": f"0x{a:02X}", "lcd": a in I2C_ADDRESSES,
                                        "adc": a == config.ADS1015_ADDR} for a in found]}
 
+    def _same_site():
+        """Debug endpoints only answer PillPal's own page: a custom header forces the
+        browser's cross-site check, so another website can't trigger them."""
+        if request.headers.get("X-PillPal") != "1":
+            return False
+        origin = request.headers.get("Origin")
+        return origin is None or origin.split("://", 1)[-1] == request.host
+
+    @app.get("/api/admin/debug")
+    def admin_debug_info():
+        from . import debug
+        return jsonify(diagnostics=[{"name": k, "title": v[0]} for k, v in debug.DIAGNOSTICS.items()],
+                       account=config.SHELL_ACCOUNT, unlock_minutes=config.SHELL_UNLOCK_MINUTES)
+
+    @app.post("/api/admin/debug")
+    def admin_debug():
+        from . import debug
+        if not _same_site():
+            return _err("Not allowed.", 403)
+        body = request.get_json(silent=True) or {}
+        if body.get("diagnostic"):
+            try:
+                return jsonify(debug.diagnostic(body["diagnostic"]))
+            except KeyError:
+                return _err("Unknown diagnostic.", 404)
+        try:
+            if "password" in body:
+                return jsonify(token=debug.unlock(str(body["password"])))
+            if body.get("lock"):
+                debug.lock(body.get("token"))
+                return jsonify(ok=True)
+            return jsonify(debug.shell(body.get("cmd"), body.get("token")))
+        except PermissionError as e:
+            return _err(str(e), 403)
+        except ValueError as e:
+            return _err(str(e))
+
     @app.post("/api/admin/sensor")
     def admin_sensor():
         """Drop-sensor calibration (same steps as hw_test.py piezo-calibrate) and a live view."""

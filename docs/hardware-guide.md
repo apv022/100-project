@@ -580,6 +580,19 @@ Once the app runs with the real hardware (step 11), you don't need SSH or to sto
 
 Still SSH-only: `lcd-pins` (LCD without its I2C board) and `pickup-calibrate` (amplifier wiring only).
 
+### Debug tab: diagnostics and a shell
+
+- **Diagnostics** (always there, read-only): app log, service status, power/throttling, temperature, memory, disk, uptime, I2C devices, network, Tailscale, calibration file, `data/pill.env`, code version, clock/time zone.
+- **Shell:** runs commands on the Pi, unlocked with the Pi's **root password** for 15 minutes. Root has no password on a fresh Pi OS, so set one **once** over SSH:
+
+  ```bash
+  sudo passwd root
+  ```
+
+  Commands run as the app's user (use `sudo` for root jobs), one at a time, up to 60 s, nothing interactive (`nano`, `top`; use `cat`, `tail`, `top -bn1`). Five wrong passwords lock it for 5 minutes. Every command is written to the app's log (`journalctl -u pill-dispenser | grep "web shell"`).
+
+  **Careful:** anyone who can open PillPal (everyone on your tailnet) can *try* the password, so make it a strong one, and don't share the Pi with people you wouldn't give a root login.
+
 ### The panel
 
 *Settings > Admin & demo panel.* Made for showing the dispenser in class, and as a backup if a sensor misbehaves. Everything here goes through the same code as the real sensors, so the app, LCD, buzzer and history react exactly as they would for real.
