@@ -411,9 +411,9 @@
           <span class="pill-chip" :class="dbg.token ? 'ok' : ''" x-text="dbg.token ? 'Unlocked' : 'Locked'"></span></div>
         <template x-if="!dbg.token">
           <div>
-            <p class="muted small" x-text="'Runs commands on the Pi. Enter the ' + (dbg.account || 'root') + ' password to unlock it for ' + (dbg.unlock_minutes || 15) + ' minutes.'"></p>
+            <p class="muted small" x-text="'Runs commands on the Pi. Enter the login password of ' + (dbg.account || 'apv') + ' to unlock it for ' + (dbg.unlock_minutes || 15) + ' minutes.'"></p>
             <form class="inline-form" @submit.prevent="unlockShell()">
-              <input class="grow-input" type="password" autocomplete="current-password" placeholder="root password" x-model="dbg.password">
+              <input class="grow-input" type="password" autocomplete="current-password" x-bind:placeholder="(dbg.account || 'apv') + ' password'" x-model="dbg.password">
               <button class="btn small tinted" :disabled="!!working" x-text="working === 'unlock' ? 'Checking…' : 'Unlock'"></button>
             </form>
           </div>

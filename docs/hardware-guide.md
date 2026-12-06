@@ -583,15 +583,11 @@ Still SSH-only: `lcd-pins` (LCD without its I2C board) and `pickup-calibrate` (a
 ### Debug tab: diagnostics and a shell
 
 - **Diagnostics** (always there, read-only): app log, service status, power/throttling, temperature, memory, disk, uptime, I2C devices, network, Tailscale, calibration file, `data/pill.env`, code version, clock/time zone.
-- **Shell:** runs commands on the Pi, unlocked with the Pi's **root password** for 15 minutes. Root has no password on a fresh Pi OS, so set one **once** over SSH:
-
-  ```bash
-  sudo passwd root
-  ```
+- **Shell:** runs commands on the Pi, unlocked for 15 minutes with the **login password of `apv`** (the user the app runs as; the same password as SSH).
 
   Commands run as the app's user (use `sudo` for root jobs), one at a time, up to 60 s, nothing interactive (`nano`, `top`; use `cat`, `tail`, `top -bn1`). Five wrong passwords lock it for 5 minutes. Every command is written to the app's log (`journalctl -u pill-dispenser | grep "web shell"`).
 
-  **Careful:** anyone who can open PillPal (everyone on your tailnet) can *try* the password, so make it a strong one, and don't share the Pi with people you wouldn't give a root login.
+  **Careful:** anyone who can open PillPal (everyone on your tailnet) can *try* the password, and `apv` has sudo, so a strong password matters. Don't share the Pi with people you wouldn't give a login.
 
 ### The panel
 

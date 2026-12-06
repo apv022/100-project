@@ -113,9 +113,17 @@ OCR_TIMEOUT = 90                 # seconds; a Pi 3 is slow
 MAX_UPLOAD_MB = 12
 
 # Admin > Debug. Diagnostics (fixed read-only commands) are always there. The
-# shell asks for this account's Linux password (checked with `su`). Root is
-# locked on a fresh Pi OS: set its password once with `sudo passwd root`.
-SHELL_ACCOUNT = os.environ.get("PILL_SHELL_ACCOUNT", "root")
+# shell asks for this account's Linux login password (checked with `su`):
+# by default the user the app runs as (apv on the Pi).
+def _app_user():
+    import getpass
+    try:
+        return getpass.getuser()
+    except Exception:
+        return "apv"
+
+
+SHELL_ACCOUNT = os.environ.get("PILL_SHELL_ACCOUNT") or _app_user()
 SHELL_UNLOCK_MINUTES = 15     # after the right password, no need to type it again for this long
 SHELL_TIMEOUT = 60            # seconds per command
 

@@ -55,7 +55,7 @@ def diagnostic(name):
     return {"title": title, **_run(args, 20)}
 
 
-# ---- shell, unlocked with the Pi's root password -------------------------
+# ---- shell, unlocked with the app user's login password -------------------
 _tokens = {}          # token -> expiry (monotonic)
 _fails = []           # times of recent wrong passwords
 LOCKOUT_TRIES, LOCKOUT_SECONDS = 5, 300
@@ -101,7 +101,7 @@ def check_password(account, password):
 
 
 def unlock(password):
-    """Check the root password; return a token that unlocks the shell for a while."""
+    """Check the account's login password; return a token that unlocks the shell for a while."""
     import secrets
     import time
     if os.geteuid() == 0:
@@ -115,8 +115,7 @@ def unlock(password):
     if not password or not check_password(config.SHELL_ACCOUNT, password):
         _fails.append(now)
         log.warning("web shell: wrong password")
-        raise PermissionError(f"Wrong {config.SHELL_ACCOUNT} password. (Root locked? Set it once over SSH: "
-                              "sudo passwd root)")
+        raise PermissionError(f"Wrong password for {config.SHELL_ACCOUNT}.")
     token = secrets.token_urlsafe(24)
     _tokens[token] = now + config.SHELL_UNLOCK_MINUTES * 60
     log.warning("web shell: unlocked")
@@ -134,7 +133,7 @@ def _valid(token):
 def shell(cmd, token):
     """Run one command line with bash, as the app's user. Needs a token from unlock()."""
     if not _valid(token):
-        raise PermissionError("Locked: enter the root password.")
+        raise PermissionError("Locked: enter the password.")
     cmd = str(cmd or "").strip()
     if not cmd:
         raise ValueError("Type a command.")
