@@ -61,10 +61,33 @@ class Dispenser:
                 return _result(False, "no_pill", f"No {name} came out. Check the container.", remaining)
             remaining = prescriptions.consume(pill_id)
             log_event(pill_id, source, "ok")
-            return _result(True, "ok", f"{name} dispensed.", remaining)
+            res = _result(True, "ok", f"{name} dispensed.", remaining)
+            res["checked"] = getattr(self.driver, "last_check", None)
+            return res
         finally:
             self.active = None
             self._lock.release()
+
+
+def turn(pill_id):
+    """Admin calibration: one motor move only (no stock change, no drop check)."""
+    d = dispenser
+    pill = PILLS.get(pill_id)
+    if pill is None:
+        return _result(False, "unknown", "Unknown container.")
+    if not d._lock.acquire(blocking=False):
+        return _result(False, "busy", "Dispenser is busy, try again in a moment.")
+    try:
+        d.active = pill_id
+        d.driver.turn_only(pill)
+        runs = getattr(d.driver, "last_runs", {}).get(pill_id)
+        msg = f"Turned once ({runs[1]:.2f} s)." if runs else "Turned once."
+        return _result(True, "ok", msg)
+    except Exception as exc:
+        return _result(False, "error", f"Motor problem: {exc}")
+    finally:
+        d.active = None
+        d._lock.release()
 
 
 def _button_pressed():

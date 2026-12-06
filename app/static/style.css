@@ -71,6 +71,12 @@ body.alarming .bg i:nth-child(4) { background: rgba(255, 59, 48, .16); }
   box-shadow: inset 0 -1px 0 rgba(255,255,255,.06), 0 8px 30px rgba(0,0,0,.25);
 }
 .bar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 750; font-size: 17px; letter-spacing: -0.01em; }
+.brand-mark { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(180deg, #3fa1ff, #0a74e8); box-shadow: inset 0 1px 0 rgba(255,255,255,.4); }
+.brand-mark .ico { width: 17px; height: 17px; }
+.topbar .sub { margin-top: 2px; }
+.demo-note { color: var(--yellow); }
 .topbar h1 { margin: 6px 0 0; font-size: 34px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.05; }
 .topbar .sub { color: var(--muted); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .topbar .clock { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 650; }
@@ -336,3 +342,16 @@ pre { white-space: pre-wrap; font-size: 13px; background: rgba(0,0,0,.3); paddin
 /* "Ready" is just the green dot; busy / alarm / offline still spell it out */
 .chip.status.ok { padding: 0; width: 30px; justify-content: center; }
 .chip.status.ok span:last-child { display: none; }
+
+/* admin: motors */
+.motor-row { padding: 12px 0; border-top: 1px solid rgba(255,255,255,.07); }
+.motor-row:first-of-type { border-top: 0; }
+.motor-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.motor-name .small { flex-basis: 100%; margin-left: 18px; }
+.motor-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.motor-btns .btn { padding: 0 6px; font-size: 14px; }
+.seg-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.mini-seg { display: flex; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.08); }
+.mini-seg button { padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.mini-seg button.sel { background: rgba(255,255,255,.18); color: var(--text); }
+.warn-kv b { color: var(--orange); text-align: right; font-weight: 600; }

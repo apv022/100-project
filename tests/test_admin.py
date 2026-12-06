@@ -120,6 +120,35 @@ class AdminTest(Base):
         self.assertEqual((doses.pending(), notify.all_()), ([], []))
 
 
+class MotorAdminTest(Base):
+    def test_turn_and_nudge(self):
+        from app import hardware
+        hardware.CAL_FILE = os.path.join(config.DATA_DIR, "calibration.json")
+        r = self.post("/api/admin/motor", pill="pill1", action="longer")
+        self.assertEqual(r.status_code, 400)                          # not calibrated yet
+        hardware.save_motor_cal("pill1", 1.0)
+        r = self.post("/api/admin/motor", pill="pill1", action="longer", pct=2).get_json()
+        self.assertAlmostEqual(r["seconds_per_rev"], 1.02)
+        r = self.post("/api/admin/motor", pill="pill1", action="shorter", pct=1).get_json()
+        self.assertAlmostEqual(r["seconds_per_rev"], 1.0098)
+        r = self.post("/api/admin/motor", pill="pill1", action="turn")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(prescriptions.get("pill1")["remaining"], 30)  # calibration doesn't use pills
+        self.assertEqual(self.post("/api/admin/motor", pill="nope", action="turn").status_code, 404)
+
+    def test_manual_dispense_waits_for_pickup(self):
+        r = self.post("/api/dispense", pill="pill3").get_json()
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(len(doses.pending()), 1)          # now in the cup, like a scheduled dose
+        self.assertEqual(notify.all_()[0]["title"], "Pills dispensed")
+        clock.skip(21)
+        doses.check()
+        self.assertTrue(dispenser.driver.alarming)         # alarm if it isn't picked up
+        doses.picked_up()
+        self.assertFalse(dispenser.driver.alarming)
+        clock.reset()
+
+
 class LcdScreensTest(Base):
     def test_next_dose_and_low_stock(self):
         self.c.put("/api/prescriptions/pill1", json={"name": "Metformin"})

@@ -124,6 +124,11 @@ def create_app(start_scheduler=True):
     def dispense():
         pill = (request.get_json(silent=True) or {}).get("pill")
         res = dispenser.dispense(pill, source="manual", wait=False)
+        if res["ok"]:
+            # Same as a scheduled dose: it waits in the cup until it's picked up (or alarms).
+            scheduler.deliver(pill, 1, 1, clock.now(), title="Pills dispensed")
+            if res.get("checked") == "unchecked" and config.DRIVER == "gpio":
+                res["message"] += " Drop sensor off: not confirmed."
         code = 200 if res["ok"] else {"busy": 409, "unknown": 404}.get(res["status"], 422)
         return jsonify(res), code
 
@@ -293,8 +298,34 @@ def create_app(start_scheduler=True):
             buzzer=getattr(drv, "speaker", None) is not None or config.DRIVER == "sim",
             lcd=display.status(),
             drop_override=storage.get_settings().get("drop_override", False),
-            motors={p["id"]: motor_cal(p) for p in config.PILLS},
+            drop_reason=getattr(drv, "drop_reason", None),
+            motors={p["id"]: {**motor_cal(p), "last_run": getattr(drv, "last_runs", {}).get(p["id"])}
+                    for p in config.PILLS},
         )
+
+    @app.post("/api/admin/motor")
+    def admin_motor():
+        """Calibrate a motor from the app, under the app's own timing:
+        turn once, or nudge its speed when the turn stops short / goes too far."""
+        from .dispenser import turn
+        from .hardware import motor_cal, save_motor_cal
+        body = request.get_json(silent=True) or {}
+        pid, action = body.get("pill"), body.get("action")
+        if pid not in PILLS:
+            return _err("Unknown container.", 404)
+        if action == "turn":
+            res = turn(pid)
+            return jsonify(res), 200 if res["ok"] else 409 if res["status"] == "busy" else 422
+        if action in ("longer", "shorter"):
+            pct = body.get("pct", 2)
+            if not isinstance(pct, (int, float)) or isinstance(pct, bool) or not 0.2 <= pct <= 10:
+                return _err("pct must be 0.2 to 10.")
+            spr = motor_cal(PILLS[pid])["seconds_per_rev"]
+            if not spr:
+                return _err("This motor isn't calibrated yet: run tools/hw_test.py calibrate first.")
+            spr *= (1 + pct / 100) if action == "longer" else (1 - pct / 100)
+            return jsonify(save_motor_cal(pid, seconds_per_rev=spr))
+        return _err("action must be turn, longer or shorter.")
 
     @app.post("/api/admin/time")
     def admin_time():
@@ -413,6 +444,6 @@ def create_app(start_scheduler=True):
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
-    logging.info("Pill dispenser on http://%s:%s (driver=%s, ocr=%s)",
+    logging.info("PillPal on http://%s:%s (driver=%s, ocr=%s)",
                  config.HOST, config.PORT, config.DRIVER, ocr.available())
     create_app().run(host=config.HOST, port=config.PORT, threaded=True)

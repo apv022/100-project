@@ -11,6 +11,7 @@ with `python3 tools/hw_test.py calibrate left|centre|right`.
 import json
 import logging
 import os
+import sys
 import threading
 import time
 
@@ -98,20 +99,35 @@ def make_motor(pill):
 
 
 def run_motor(motor, seconds, reverse=False):
-    """Soft-start the motor, run for `seconds` in total, then always stop."""
+    """Soft-start the motor, run for `seconds` in total, then always stop.
+    Returns how long it really ran.
+
+    Precise on purpose: the disc's angle IS the run time. A sleeping thread can
+    wake up late while the app is busy (web requests, the LCD, sensors), so it
+    sleeps until just before the end, then watches the clock for the last bit,
+    with Python's thread switching made faster while the motor runs."""
     go = motor.backward if reverse else motor.forward
+    switch = sys.getswitchinterval()
+    sys.setswitchinterval(0.0005)
     start = time.monotonic()
+    deadline = start + seconds
     try:
         ramp = min(config.MOTOR_SOFTSTART, seconds)
         steps = 5
         for k in range(steps):
             go(0.4 + 0.6 * (k + 1) / steps)
             time.sleep(ramp / steps)
-        left = seconds - (time.monotonic() - start)
-        if left > 0:
-            time.sleep(left)
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            if left > 0.03:
+                time.sleep(left - 0.02)       # most of the way: sleep
+            # last ~20 ms: spin, so the stop can't be late
     finally:
         motor.stop()
+        sys.setswitchinterval(switch)
+    return time.monotonic() - start
 
 
 def make_speaker():
@@ -182,10 +198,17 @@ class SimulatedDriver(Driver):
     def __init__(self):
         self.alarming = False
 
+    drop_reason = "simulation"
+    last_check = "unchecked"
+
     def dispense_one(self, pill):
         log.info("[sim] dispensing one pill from %s", pill["id"])
         time.sleep(config.SIM_DISPENSE_SECONDS)
         return True
+
+    def turn_only(self, pill):
+        log.info("[sim] calibration turn on %s", pill["id"])
+        time.sleep(config.SIM_DISPENSE_SECONDS)
 
     def beep(self, pattern):
         log.info("[sim] beep: %s", pattern)
@@ -225,6 +248,11 @@ class GpioDriver(Driver):
         lift = cal.get("pickup") if config.PICKUP_SENSOR else None
         if config.PICKUP_SENSOR and digital:
             lift = {"threshold": None}   # the pin's logic level is the threshold: nothing to calibrate
+        self.drop_reason = None if drop else (
+            "turned off in config.py (DROP_SENSOR)" if not config.DROP_SENSOR
+            else "not calibrated: run python3 tools/hw_test.py piezo-calibrate")
+        self.last_check = None   # "confirmed" | "missed" | "unchecked" for the last pill
+        self.last_runs = {}      # container -> (wanted s, actual s) of the last motor move
         if config.DROP_SENSOR and not drop:
             log.warning("drop sensor not calibrated (tools/hw_test.py piezo-calibrate): pills are not confirmed")
         if config.PICKUP_SENSOR and not lift:
@@ -235,6 +263,7 @@ class GpioDriver(Driver):
                 self._pz = open_sensor()
             except PiezoError as e:
                 log.error("piezo sensor unavailable, no drop or pickup checks: %s", e)
+                self.drop_reason = f"sensor not found: {e}"
             else:
                 if drop:
                     self.piezo = self._pz
@@ -275,12 +304,13 @@ class GpioDriver(Driver):
             rec = Recorder(self.piezo)
             rec.start()
         try:
-            run_motor(self.motors[pill["id"]], secs)
+            self._move(pill, secs)
         except Exception as exc:
             if rec:
                 rec._stop.set()
             raise DispenseError(f"motor error: {exc}") from exc
         if rec is None:
+            self.last_check = "unchecked"
             return True                      # no sensor: a completed move counts as a pill
         time.sleep(config.DROP_WAIT)         # pill is still falling
         from .piezo import PiezoError
@@ -289,19 +319,39 @@ class GpioDriver(Driver):
         except PiezoError as exc:
             raise DispenseError(f"{exc}. A pill may have dropped: check the cup.") from exc
         log.info("%s drop check: peak %.3f V (threshold %.3f)", pill["id"], top, self.threshold)
+        self.last_check = "confirmed" if top >= self.threshold else "missed"
         return top >= self.threshold
 
     def _dispense_counting(self, pill, secs):
         """gpio-wired piezo: count pulses while the motor turns and the pill falls."""
         start = self.piezo.pulses()
         try:
-            run_motor(self.motors[pill["id"]], secs)
+            self._move(pill, secs)
         except Exception as exc:
             raise DispenseError(f"motor error: {exc}") from exc
         time.sleep(config.DROP_WAIT)         # pill is still falling
         n = self.piezo.pulses() - start
         log.info("%s drop check: %d pulses (need %d)", pill["id"], n, self.min_pulses)
+        self.last_check = "confirmed" if n >= self.min_pulses else "missed"
         return n >= self.min_pulses
+
+    def _move(self, pill, secs):
+        t0 = time.monotonic()
+        took = run_motor(self.motors[pill["id"]], secs)
+        if not isinstance(took, float):
+            took = time.monotonic() - t0
+        self.last_runs[pill["id"]] = (round(secs, 3), round(took, 3))
+        log.info("%s motor ran %.3f s (wanted %.3f s)", pill["id"], took, secs)
+
+    def turn_only(self, pill):
+        """One calibration move: motor only, no stock change, no drop check."""
+        if self.pickup:
+            self.pickup.hold()
+        try:
+            self._move(pill, move_seconds(pill))
+        finally:
+            if self.pickup:
+                self.pickup.release()
 
     # --- cup pickup ---------------------------------------------------------
     @property

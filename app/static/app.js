@@ -53,6 +53,7 @@ function dispenser() {
     scanTarget: null,
     soundOn: false,
     lcdText: ['', ''],
+    nudge: 2,
     toast: { text: '', kind: '' },
     _toastTimer: null,
     _seenNotes: null,
@@ -195,7 +196,9 @@ function dispenser() {
     async dispense(id) {
       this.state.busy = id;
       const r = await this.post('/api/dispense', { pill: id });
-      this.say(r.data ? r.data.message : 'Request failed', r.ok ? 'ok' : 'bad');
+      let msg = r.data ? r.data.message : 'Request failed';
+      if (r.ok && r.data.checked === 'confirmed') msg = msg.replace('dispensed.', 'dropped, sensor confirmed.');
+      this.say(msg, r.ok ? (r.data.checked === 'unchecked' && this.state.driver !== 'sim' ? '' : 'ok') : 'bad');
       this.refresh();
     },
     async doseAction(d, action) {
@@ -422,6 +425,21 @@ function dispenser() {
       return l.connected ? 'Connected' : 'Not found';
     },
     onOff(v) { return v ? 'On' : 'Off'; },
+    motorText(id) {
+      const m = (this.admin.motors || {})[id];
+      if (!m) return '';
+      if (!m.seconds_per_rev) return 'not calibrated';
+      let t = m.degrees + '° · ' + m.seconds_per_rev.toFixed(3) + ' s/turn';
+      if (m.last_run) t += ' · last ran ' + m.last_run[1].toFixed(2) + ' s';
+      return t;
+    },
+    async motor(c, action) {
+      const r = await this.post('/api/admin/motor', { pill: c.id, action, pct: this.nudge });
+      if (!r.ok) return this.fail(r, 'Motor problem');
+      this.say(action === 'turn' ? r.data.message
+        : (action === 'longer' ? 'Longer' : 'Shorter') + ' by ' + this.nudge + '%: now ' + r.data.seconds_per_rev.toFixed(3) + ' s/turn', 'ok');
+      this.refresh();
+    },
 
     // ---- formatting
     nextLabel() {

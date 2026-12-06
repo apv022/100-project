@@ -1,6 +1,6 @@
-# Pill Dispenser Web App
+# PillPal
 
-A Flask web app for a three-pill dispenser on a Raspberry Pi: dispense on demand, run a daily schedule, keep a history, and track pills remaining. It runs on the Pi on `127.0.0.1` only. Reach it from your phone over Tailscale.
+PillPal is a three-pill dispenser on a Raspberry Pi with a phone web app (Flask): dispense on demand, run a daily schedule, keep a history, and track pills remaining. It runs on the Pi on `127.0.0.1` only. Reach it from your phone over Tailscale.
 
 > **Safety: this is a class prototype. It is NOT safe for dispensing real medication to people.**
 
@@ -63,7 +63,11 @@ Every day at the refill reminder time (default 18:00) the app checks each contai
 - **Red banner:** urgent ones (dose not taken, missed, container empty, hardware problem) show at the top of every screen until opened. An overdue dose is re-alerted every 10 minutes (Settings).
 - **Phone pop-ups and sounds:** Settings > *This phone*. They work while the app is open in the phone's browser, so add it to the home screen and keep it open.
 
-Times use the Pi's clock. Set the timezone with `sudo raspi-config` > Localisation.
+Times use the Pi's clock. Set the time zone with `sudo timedatectl set-timezone America/Los_Angeles`.
+
+## Testing the whole thing
+
+**`docs/e2e-test-plan.md`**: the end-to-end checklist for the finished build. It covers parts, label scanning, a real scheduled dose, the not-taken alarm, manual dispense, failures, stock and refills, reboot, a reliability run and a 2-minute demo.
 
 ## Hardware
 

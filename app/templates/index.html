@@ -7,8 +7,8 @@
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Pills">
-<title>Pill Dispenser</title>
+<meta name="apple-mobile-web-app-title" content="PillPal">
+<title>PillPal</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <script defer src="{{ url_for('static', filename='app.js') }}"></script>
 <script defer src="{{ url_for('static', filename='alpine.min.js') }}"></script>
@@ -20,9 +20,7 @@
 <!-- ============ top bar ============ -->
 <header class="topbar">
   <div class="bar-row">
-    <div class="sub">
-      <span class="date" x-show="!state.time_offset" x-text="dateLine()"></span><span class="dot-sep" x-show="!state.time_offset">·</span><span class="clock" x-text="clock"></span>
-    </div>
+    <div class="brand"><span class="brand-mark" x-html="icon('pill')"></span><span>PillPal</span></div>
     <div class="chips">
       <button class="chip demo" x-show="state.time_offset" @click="go('admin')" title="Demo time is on">
         <span x-html="icon('forward')"></span><span x-text="offsetText()"></span>
@@ -36,6 +34,10 @@
     </div>
   </div>
   <h1 x-text="title()"></h1>
+  <div class="sub">
+    <span class="date" x-text="dateLine()"></span><span class="dot-sep">·</span><span class="clock" x-text="clock"></span>
+    <span class="demo-note" x-show="state.time_offset">· demo time</span>
+  </div>
 </header>
 
 <main>
@@ -218,7 +220,7 @@
       <div class="list-row"><span class="grow muted">Hardware</span><span x-text="state.driver === 'sim' ? 'Simulation' : 'Real (GPIO)'"></span></div>
       <div class="list-row"><span class="grow muted">Label scanning</span><span x-text="state.ocr ? 'Ready' : 'Not installed'"></span></div>
     </div>
-    <p class="footnote">Class prototype. Not for real medication.</p>
+    <p class="footnote">PillPal · class prototype, not for real medication.</p>
   </section>
 
   <!-- ================= ADMIN / DEMO ================= -->
@@ -282,15 +284,33 @@
     </div>
 
     <div class="glass card">
+      <div class="card-head"><span class="row-icon" x-html="icon('refill')"></span><b>Motors: one turn per pill</b></div>
+      <p class="muted small">Calibrate here, inside the app, so the timing matches real use. Containers empty: mark the disc, tap <b>Turn once</b>. It stopped before the mark: <b>Short</b>. Past it: <b>Too far</b>. Repeat until it lands on the mark. Saved as you go.</p>
+      <template x-for="c in state.containers" :key="'m'+c.id">
+        <div class="motor-row" :style="{'--c': c.color}">
+          <div class="motor-name"><span class="cdot"></span><b x-text="c.label"></b>
+            <span class="muted small" x-text="motorText(c.id)"></span></div>
+          <div class="motor-btns">
+            <button class="btn small tinted" :disabled="state.busy" @click="motor(c, 'turn')">Turn once</button>
+            <button class="btn small glass-btn" @click="motor(c, 'longer')">Short</button>
+            <button class="btn small glass-btn" @click="motor(c, 'shorter')">Too far</button>
+          </div>
+        </div>
+      </template>
+      <div class="seg-row"><span class="muted small">Correction per tap</span>
+        <div class="mini-seg"><template x-for="p in [1, 2, 5]" :key="p">
+          <button :class="{sel: nudge === p}" @click="nudge = p" x-text="p + '%'"></button></template></div>
+      </div>
+    </div>
+
+    <div class="glass card">
       <div class="card-head"><span class="row-icon" x-html="icon('chip')"></span><b>Hardware status</b></div>
       <div class="kv"><span>Driver</span><b x-text="admin.driver === 'sim' ? 'Simulation' : 'Real (GPIO)'"></b></div>
       <div class="kv"><span>Drop sensor</span><b x-text="onOff(admin.drop_sensor)"></b></div>
+      <div class="kv warn-kv" x-show="!admin.drop_sensor && admin.drop_reason && admin.driver !== 'sim'"><span>Why off</span><b x-text="admin.drop_reason"></b></div>
       <div class="kv"><span>Pickup sensor</span><b x-text="onOff(admin.pickup_sensor)"></b></div>
       <div class="kv"><span>Buzzer</span><b x-text="onOff(admin.buzzer)"></b></div>
-      <template x-for="(m, id) in admin.motors || {}" :key="id">
-        <div class="kv"><span x-text="'Motor · ' + label(id)"></span>
-          <b x-text="m.seconds_per_rev ? m.degrees + '° · ' + m.seconds_per_rev + ' s/turn' : 'not calibrated'"></b></div>
-      </template>
+
     </div>
 
     <button class="btn glass-btn wide danger-text" @click="ask('Clear demo data?', 'Waiting doses, history and notifications are deleted. Prescriptions and the schedule stay.', 'Clear', () => clearDemo())">

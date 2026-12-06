@@ -530,9 +530,9 @@ def t_lcd(args):
     if config.LCD_TYPE != "gpio":
         print(f"LCD found at I2C address 0x{lcd.addr:02X}.")
     try:
-        lcd.write(0, "Pill dispenser")
+        lcd.write(0, "PillPal")
         lcd.write(1, "LCD OK")
-        print("The LCD should show:  'Pill dispenser' / 'LCD OK'")
+        print("The LCD should show:  'PillPal' / 'LCD OK'")
         input("Press Enter for the pattern test. ")
         lcd.write(0, "0123456789ABCDEF")
         lcd.write(1, "abcdefghijklmnop")

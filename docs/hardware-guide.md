@@ -40,6 +40,12 @@ git pull
 ./install.sh
 ```
 
+Set the time zone (doses go by the Pi's clock):
+
+```bash
+sudo timedatectl set-timezone America/Los_Angeles
+```
+
 Then `sudo raspi-config`:
 - **Interface Options > I2C > Yes**: the LCD screen (step 12) needs it.
 - **Interface Options > SPI > No**: SPI shares pins with the motors.
@@ -213,6 +219,10 @@ python3 tools/hw_test.py calibrate centre --degrees 180
 ```
 
 That one is for half a turn per pill. Then run `tune centre` again.
+
+### 5e. Fine-tune inside the app (recommended once the app runs)
+
+The test tool calibrates with the app stopped. The app itself is busier (web page, LCD, sensors), which can make a turn end a little late. So after switching the app to the real hardware (step 11), do a final pass **in the app**: *Settings → Admin → Motors*. Mark the disc, **Turn once**, then **Short** or **Too far** until each turn lands on the mark (1%, 2% or 5% per tap). It uses and saves the same calibration file. The app's log shows how long each turn really ran: `journalctl -u pill-dispenser | grep "motor ran"`.
 
 ### When to recalibrate
 
@@ -416,7 +426,7 @@ python3 tools/hw_test.py lcd-scan
 python3 tools/hw_test.py lcd
 ```
 
-**Pass:** "Pill dispenser / LCD OK"; press Enter: "0123456789ABCDEF / abcdefghijklmnop", then a clock on line 2.
+**Pass:** "PillPal / LCD OK"; press Enter: "0123456789ABCDEF / abcdefghijklmnop", then a clock on line 2.
 
 ### What the LCD shows (when the app runs with `PILL_DRIVER=gpio`)
 

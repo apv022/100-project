@@ -71,7 +71,7 @@ def run_due(now=None):
     return len(due)
 
 
-def deliver(pill, qty, got, now, schedule_id=None, why="", when=None):
+def deliver(pill, qty, got, now, schedule_id=None, why="", when=None, title="Time for your pills"):
     """Pills are in the cup (or not): record the dose, beep, notify.
     Used by scheduled doses and by the admin panel's dummy pill drop."""
     dose = doses.create(pill, qty, got, schedule_id=schedule_id, now=now)
@@ -79,7 +79,7 @@ def deliver(pill, qty, got, now, schedule_id=None, why="", when=None):
     if got:
         safe(dispenser.driver.beep, "dose")
         short = f" (only {got} of {qty}: {why})" if got < qty else ""
-        notify.add("dose", "Time for your pills", f"{got} x {name} is in the cup{short}.", now)
+        notify.add("dose", title, f"{got} x {name} is in the cup{short}.", now)
     else:
         notify.add("error", "Scheduled dose failed", f"{name} at {when or now.strftime('%H:%M')}: {why}", now)
     return dose

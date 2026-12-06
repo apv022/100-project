@@ -62,7 +62,7 @@ def screens(now=None):
         at = datetime.fromisoformat(nxt["at"])
         out.append((_fit("Next " + _when(at, now)), _fit(f"{nxt['qty']}x {prescriptions.label(nxt['pill'])}")))
     else:
-        out.append(("Pill dispenser", _fit(now.strftime("%H:%M") + "  no doses")))
+        out.append(("PillPal", _fit(now.strftime("%H:%M") + "  no doses")))
     for cid, rx in low:
         name = prescriptions.label(cid, rx)
         out.append((_fit("LOW: " + name), _fit(f"{rx['remaining']} left - refill")))
