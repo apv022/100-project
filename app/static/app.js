@@ -83,7 +83,9 @@ function dispenser() {
       window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); this.installPrompt = e; });
       window.addEventListener('appinstalled', () => { this.installed = true; this.installPrompt = null; });
       const tick = () => {
-        this.clock = this.appNow().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        // the Pi's time (what doses go by); blank until the Pi has answered, so the
+        // phone's own clock never flashes up first
+        this.clock = this.state.now ? this.appNow().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
       };
       tick();
       setInterval(tick, 1000);
@@ -120,6 +122,7 @@ function dispenser() {
         const first = !this.state.driver;
         this.state = r.data;
         this.skew = new Date(r.data.now).getTime() - Date.now();
+        this.clock = this.appNow().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         if (first) this.settingsForm = { ...r.data.settings };
         this.react(first);
         if (this.tab === 'history') {
