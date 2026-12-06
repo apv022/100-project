@@ -160,6 +160,29 @@ class GpioDriverTest(unittest.TestCase):
             finally:
                 self.hw.run_motor = real_run
 
+    def test_admin_tools_on_real_driver(self):
+        """The admin panel's jobs: listen, jog, live calibration reload, test drop."""
+        import threading
+        self.hw.save_motor_cal("pill1", 0.2)
+        knocks = threading.Timer(0.05, lambda: self._knock(4))
+        knocks.start()
+        r = self.drv.listen(0.3)
+        self.assertEqual((r["unit"], r["value"]), ("pulses", 4))
+        t = time.monotonic()
+        self.drv.jog(config.PILLS[0], 90)                          # 90 deg of a 0.2 s turn
+        self.assertLess(time.monotonic() - t, 0.2)
+        self.assertIsNone(self.drv.piezo)
+        self.assertIsNone(self.drv.test_drop(config.PILLS[0]))     # no drop check yet: just turns
+        self.hw.save_calibration("piezo", {"min_pulses": 2})
+        self.assertTrue(self.drv.reload_drop_check())              # no restart needed
+        self.assertEqual(self.drv.min_pulses, 2)
+        real_run = self.hw.run_motor
+        self.hw.run_motor = lambda m, secs, reverse=False: (real_run(m, secs), self._knock(3))
+        try:
+            self.assertTrue(self.drv.test_drop(config.PILLS[0]))
+        finally:
+            self.hw.run_motor = real_run
+
     def test_gpio_piezo_pickup(self):
         from app.piezo import DigitalPiezo
         config.PICKUP_SETTLE, config.PICKUP_WINDOW, config.PICKUP_MIN_HITS = 0.0, 0.5, 3

@@ -54,6 +54,18 @@ function dispenser() {
     soundOn: false,
     lcdText: ['', ''],
     nudge: 2,
+    adminTab: 'demo',
+    adminTabs: [['demo', 'Demo', 'forward'], ['motors', 'Motors', 'refill'], ['sensor', 'Sensor', 'drop'], ['devices', 'Devices', 'chip']],
+    beeps: [['dose', 'Dose ready'], ['reminder', 'Reminder'], ['alarm', 'Alarm'], ['error', 'Error'], ['test', 'Test']],
+    working: null,
+    turnsIn: {},
+    sprIn: {},
+    degIn: {},
+    live: { on: false, last: null, unit: 'pulses', idleHigh: false },
+    cal: {},
+    scan: null,
+    installPrompt: null,
+    installed: false,
     toast: { text: '', kind: '' },
     _toastTimer: null,
     _seenNotes: null,
@@ -63,6 +75,11 @@ function dispenser() {
 
     init() {
       try { this.soundOn = localStorage.getItem('soundOn') === '1'; } catch (e) { /* private mode */ }
+      // installable app (PWA): needs HTTPS (tailscale serve) or localhost
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+      this.installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); this.installPrompt = e; });
+      window.addEventListener('appinstalled', () => { this.installed = true; this.installPrompt = null; });
       const tick = () => {
         this.clock = this.appNow().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       };
@@ -155,7 +172,7 @@ function dispenser() {
       } catch (e) { /* no audio */ }
     },
 
-    go(t) { this.tab = t; window.scrollTo({ top: 0 }); this.refresh(); },
+    go(t) { this.tab = t; if (t !== 'admin') this.live.on = false; window.scrollTo({ top: 0 }); this.refresh(); },
     title() { return this.titles[this.tab] || ''; },
     dateLine() { return this.appNow().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); },
     statusText() {
@@ -425,6 +442,114 @@ function dispenser() {
       return l.connected ? 'Connected' : 'Not found';
     },
     onOff(v) { return v ? 'On' : 'Off'; },
+    async installApp() {
+      if (!this.installPrompt) return;
+      this.installPrompt.prompt();
+      await this.installPrompt.userChoice;
+      this.installPrompt = null;
+    },
+    installText() {
+      if (this.installed) return 'Installed on this phone';
+      if (this.installPrompt) return 'Install it as an app on this phone';
+      if (!window.isSecureContext) return 'Open it through the Tailscale https:// address to install';
+      return /iphone|ipad/i.test(navigator.userAgent) ? 'Add it to your Home Screen (below)' : 'Use the browser menu: Install app / Add to Home screen';
+    },
+    showIosHint() { return !this.installed && /iphone|ipad/i.test(navigator.userAgent); },
+
+    // ---- admin tools (everything tools/hw_test.py does)
+    openAdminTab(t) {
+      if (t !== 'sensor') this.live.on = false;
+      this.adminTab = t;
+      if (t === 'sensor') this.calStep('state', true);
+      if (t === 'motors') {
+        for (const [id, m] of Object.entries(this.admin.motors || {})) {
+          if (this.sprIn[id] === undefined && m.seconds_per_rev) this.sprIn[id] = m.seconds_per_rev;
+          if (this.degIn[id] === undefined) this.degIn[id] = m.degrees;
+        }
+      }
+    },
+    async hw(body, okMsg) {
+      this.working = body.action;
+      try {
+        const r = await this.post('/api/admin/hw', body);
+        if (!r.ok) { this.fail(r, 'Hardware problem'); return null; }
+        if (okMsg) this.say(okMsg, 'ok');
+        return r.data;
+      } finally {
+        this.working = null;
+        this.refresh();
+      }
+    },
+    jog(c, deg, reverse) { this.hw({ action: 'jog', pill: c.id, degrees: deg, reverse }); },
+    measure(c) { this.hw({ action: 'measure', pill: c.id, seconds: 2 }, 'Ran 2 s: count the turns, type them, Save'); },
+    async saveTurns(c) {
+      const t = Number(this.turnsIn[c.id]);
+      if (!t || t <= 0) return this.say('Type how many turns it made in 2 s', 'bad');
+      this.sprIn[c.id] = +(2 / t).toFixed(3);
+      await this.setMotor(c, { seconds_per_rev: 2 / t });
+    },
+    async setMotor(c, body) {
+      body = body || {};
+      if (!('seconds_per_rev' in body) && this.sprIn[c.id]) body.seconds_per_rev = Number(this.sprIn[c.id]);
+      if (this.degIn[c.id]) body.degrees = Number(this.degIn[c.id]);
+      const r = await this.post('/api/admin/motor', { pill: c.id, action: 'set', ...body });
+      if (!r.ok) return this.fail(r, 'Could not save');
+      this.say('Saved: ' + r.data.degrees + '° per pill, ' + r.data.seconds_per_rev + ' s per turn', 'ok');
+      this.refresh();
+    },
+    stepTest(c) { this.hw({ action: 'step', pill: c.id, n: 3 }, '3 turns done: it should be back on the line'); },
+    async testDrop(c) {
+      const d = await this.hw({ action: 'test_drop', pill: c.id });
+      if (!d) return;
+      if (d.detected === true) this.say('Pill detected ✓', 'ok');
+      else if (d.detected === false) this.say('No pill detected', 'bad');
+      else this.say('Turned, but the drop check is off: calibrate it above', 'bad');
+    },
+    meterPct() {
+      const v = this.live.last || 0;
+      return Math.min(100, Math.round(100 * v / (this.live.unit === 'V' ? 1.5 : 20)));
+    },
+    async toggleListen() {
+      this.live.on = !this.live.on;
+      while (this.live.on && this.tab === 'admin' && this.adminTab === 'sensor') {
+        const r = await this.post('/api/admin/sensor', { step: 'listen', seconds: 1 });
+        if (!r.ok) { this.fail(r, 'Sensor problem'); this.live.on = false; break; }
+        this.live.last = r.data.value;
+        this.live.unit = r.data.unit;
+        this.live.idleHigh = !!r.data.idle_high;
+      }
+      this.live.on = false;
+    },
+    async calStep(step, quiet) {
+      this.live.on = false;
+      this.working = step;
+      try {
+        const r = await this.post('/api/admin/sensor', { step });
+        if (!r.ok) return this.fail(r, 'Sensor problem');
+        this.cal = r.data;
+        if (!quiet && step === 'drop') this.say('Drop recorded: ' + r.data.drops[r.data.drops.length - 1], 'ok');
+      } finally {
+        this.working = null;
+      }
+    },
+    async calSave() {
+      const r = await this.post('/api/admin/sensor', { step: 'save' });
+      if (!r.ok) return this.fail(r, 'Could not save');
+      this.cal = r.data.state;
+      this.say(r.data.active ? 'Saved: the drop check is on' : 'Saved', 'ok');
+      this.refresh();
+    },
+    calText() {
+      const v = this.cal.suggestion.save;
+      return v.min_pulses !== undefined ? 'A pill = ' + v.min_pulses + '+ knocks' : 'A pill = a jump over ' + v.threshold + ' V';
+    },
+    savedCalText() {
+      const v = this.admin.drop_cal;
+      if (!v) return '';
+      return v.min_pulses !== undefined ? 'a pill = ' + v.min_pulses + '+ knocks' : 'threshold ' + v.threshold + ' V';
+    },
+    beepPattern(p) { this.hw({ action: 'beep', pattern: p }); this.beep(p === 'alarm' ? 'alarm' : 'dose'); },
+    async i2cScan() { this.scan = await this.hw({ action: 'i2c_scan' }); },
     motorText(id) {
       const m = (this.admin.motors || {})[id];
       if (!m) return '';

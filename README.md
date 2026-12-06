@@ -31,6 +31,15 @@ sudo tailscale serve --bg 5000
 
 Then open `https://<pi-name>.<your-tailnet>.ts.net/` on the phone (tailnet devices only). Check with `sudo tailscale serve status`. Never use `tailscale funnel`, because the app has no login.
 
+## Install it as an app on your phone
+
+PillPal is an installable web app (PWA): an icon on the home screen, full screen, no browser bars. It needs the **https://** Tailscale address (`tailscale serve`, above):
+
+- **iPhone (Safari):** open the address, tap **Share**, then **Add to Home Screen**.
+- **Android (Chrome):** *Settings → App → Install* in PillPal, or the browser menu → **Install app**.
+
+Live data always comes from the Pi; only the app's look is saved on the phone, so it opens instantly.
+
 ## What it does
 
 - **Home:** doses waiting in the cup with a big **I took it** button (and Skip), the next dose, refill warnings, and a *Dispense Now* button per container.
@@ -39,7 +48,7 @@ Then open `https://<pi-name>.<your-tailnet>.ts.net/` on the phone (tailnet devic
 - **Scan label:** take a photo of the pharmacy label with the phone. The Pi reads it with OCR (Tesseract, offline) and fills the prescription form: name, strength, directions, pills per dose, quantity, refills, Rx #, prescriber, pharmacy, date. It also suggests times ("twice daily" means 08:00 and 20:00). **You review every field before saving**; nothing is scheduled without a tick. The photo is deleted right after reading. Works best on a flat, well-lit, straight-on photo of a printed label.
 - **History:** every dispense, taken, skipped and not-taken dose, and problems.
 - **Settings:** refill reminder time, warning threshold, the reminder/alarm/not-taken timings, sound and notifications on this phone.
-- **Admin & demo panel** (Settings > Admin): skip the app's clock ahead (+5 / +20 min, +1 h, next dose), fake a pill drop or a cup pickup, send sample notifications, beep or sound the buzzer, put a message on the LCD (with a live preview), see which sensors work, a *Trust the motor* override for a flaky drop sensor, and *Clear demo data*. See the guide, step 15.
+- **Admin panel** (Settings > Admin), in four tabs. **Motors:** nudge a disc into line, one-turn calibration, speed and angle. **Sensor:** live meter, guided drop calibration, test the drop check. **Devices:** buzzer, LED, LCD, I2C scan, status. **Demo:** skip the app's clock ahead (+5 / +20 min, +1 h, next dose), fake a pill drop or a cup pickup, send sample notifications, beep or sound the buzzer, put a message on the LCD (with a live preview), see which sensors work, a *Trust the motor* override for a flaky drop sensor, and *Clear demo data*. See the guide, step 15.
 
 ### Dose reminders and alarm
 

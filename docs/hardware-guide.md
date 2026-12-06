@@ -557,6 +557,31 @@ python3 tools/hw_test.py led
 
 ## Step 15: Admin & demo panel (in the app)
 
+### Everything from SSH is here too
+
+Once the app runs with the real hardware (step 11), you don't need SSH or to stop the app: *Settings → Admin & demo panel* has a button for each script. The app owns the pins, so the panel runs the job and nothing else moves meanwhile.
+
+| SSH command | Admin panel |
+|-------------|-------------|
+| `hw_test.py motor left`, `motors` | Motors → **±3° / ±15°** (nudge) |
+| line a disc up before calibrating | Motors → **−15° −3° +3° +15°** |
+| `calibrate left` (run 2 s, count turns) | Motors → Speed & angle → **Run 2 s**, type the turns, **Save** |
+| `calibrate left --set 1.33 --degrees 360` | Motors → Speed & angle → **Set directly** |
+| `tune left` | Motors → **Turn once**, then **Short** / **Too far** |
+| `step left -n 3` | Motors → Speed & angle → **Check: 3 turns in a row** |
+| `piezo` (live view) | Sensor → **Start listening** |
+| `piezo-calibrate` | Sensor → **Calibrate drop detection**: Quiet → Motor shake → Pill drops (3–5) → **Save**. It switches the drop check on with no restart |
+| `dispense left` (drop check test) | Sensor → **Test · <container>** (doesn't change stock or history) |
+| `pickup` | Demo → **Pill drop**, then lift the cup |
+| `speaker`, `speaker --sweep` | Devices → Buzzer: every pattern. The tone sweep (finding a passive buzzer's best pitch) is SSH only |
+| `led` | Devices → Low-stock LED → **Blink** |
+| `lcd`, `lcd-scan` | Devices → LCD → **Test pattern**, **Scan I2C** |
+| `show` | Devices → Hardware status |
+
+Still SSH-only: `lcd-pins` (LCD without its I2C board) and `pickup-calibrate` (amplifier wiring only).
+
+### The panel
+
 *Settings > Admin & demo panel.* Made for showing the dispenser in class, and as a backup if a sensor misbehaves. Everything here goes through the same code as the real sensors, so the app, LCD, buzzer and history react exactly as they would for real.
 
 | Section | What it does |

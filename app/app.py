@@ -95,6 +95,21 @@ def create_app(start_scheduler=True):
     def index():
         return render_template("index.html")
 
+    # PWA: installable on a phone (needs HTTPS, which `tailscale serve` provides)
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        r = app.send_static_file("manifest.webmanifest")
+        r.headers["Content-Type"] = "application/manifest+json"
+        return r
+
+    @app.get("/sw.js")
+    def service_worker():
+        r = app.send_static_file("sw.js")
+        r.headers["Content-Type"] = "application/javascript"
+        r.headers["Cache-Control"] = "no-cache"          # updates to the worker apply right away
+        r.headers["Service-Worker-Allowed"] = "/"
+        return r
+
     # ---- overview -----------------------------------------------------
     @app.get("/api/state")
     def state():
@@ -287,7 +302,7 @@ def create_app(start_scheduler=True):
 
     @app.get("/api/admin/status")
     def admin_status():
-        from .hardware import motor_cal
+        from .hardware import load_calibration, motor_cal
         drv = dispenser.driver
         return jsonify(
             now=clock.now().isoformat(timespec="seconds"),
@@ -299,6 +314,8 @@ def create_app(start_scheduler=True):
             lcd=display.status(),
             drop_override=storage.get_settings().get("drop_override", False),
             drop_reason=getattr(drv, "drop_reason", None),
+            sensor_available=bool(safe(getattr(drv, "sensor_available", lambda: False))),
+            drop_cal=load_calibration().get("piezo"),
             motors={p["id"]: {**motor_cal(p), "last_run": getattr(drv, "last_runs", {}).get(p["id"])}
                     for p in config.PILLS},
         )
@@ -325,7 +342,147 @@ def create_app(start_scheduler=True):
                 return _err("This motor isn't calibrated yet: run tools/hw_test.py calibrate first.")
             spr *= (1 + pct / 100) if action == "longer" else (1 - pct / 100)
             return jsonify(save_motor_cal(pid, seconds_per_rev=spr))
-        return _err("action must be turn, longer or shorter.")
+        if action == "set":
+            spr, deg = body.get("seconds_per_rev"), body.get("degrees")
+            if spr is not None and (not isinstance(spr, (int, float)) or isinstance(spr, bool) or not 0.05 <= spr <= 30):
+                return _err("Seconds per turn must be 0.05 to 30.")
+            if deg is not None and (not isinstance(deg, (int, float)) or isinstance(deg, bool) or not 1 <= deg <= 1080):
+                return _err("Degrees must be 1 to 1080.")
+            if spr is None and deg is None:
+                return _err("Give seconds_per_rev and/or degrees.")
+            return jsonify(save_motor_cal(pid, seconds_per_rev=spr, degrees=deg))
+        return _err("action must be turn, longer, shorter or set.")
+
+    def _num(body, key, lo, hi, default=None):
+        v = body.get(key, default)
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
+            raise ValueError(f"{key} must be {lo} to {hi}.")
+        return v
+
+    def _job(fn):
+        """Run a hardware job exclusively; turn its problems into clean JSON errors."""
+        from .dispenser import Busy, exclusive
+        from .hardware import DispenseError
+        try:
+            return jsonify(exclusive(fn))
+        except Busy as e:
+            return _err(str(e), 409)
+        except (DispenseError, ValueError) as e:
+            return _err(str(e), 422)
+        except Exception as e:      # hardware hiccup: report it, don't crash the page
+            logging.getLogger("admin").exception("admin hardware job failed")
+            return _err(f"Hardware problem: {e}", 500)
+
+    @app.post("/api/admin/hw")
+    def admin_hw():
+        """Everything tools/hw_test.py does, from the app (the app owns the pins)."""
+        body = request.get_json(silent=True) or {}
+        action = body.get("action")
+        pid = body.get("pill")
+        pill = PILLS.get(pid)
+        try:
+            if action in ("spin", "jog", "measure", "step", "test_drop") and pill is None:
+                return _err("Unknown container.", 404)
+            if action == "spin":            # free run, seconds
+                secs, rev = _num(body, "seconds", 0.05, 5), bool(body.get("reverse"))
+                return _job(lambda d: d.spin(pill, secs, rev) or {"ok": True})
+            if action == "jog":             # line the disc up: a few degrees either way
+                deg, rev = _num(body, "degrees", 1, 90), bool(body.get("reverse"))
+                return _job(lambda d: d.jog(pill, deg, rev) or {"ok": True})
+            if action == "measure":         # rough speed: run N s, the user counts turns
+                secs = _num(body, "seconds", 1, 5, 2)
+                return _job(lambda d: d.spin(pill, secs) or {"ok": True, "seconds": secs})
+            if action == "step":            # N real dispense moves, no stock change
+                n = int(_num(body, "n", 1, 5, 3))
+
+                def steps(d):
+                    import time as _t
+                    for k in range(n):
+                        d.turn_only(pill)
+                        if k < n - 1:
+                            _t.sleep(1.0)
+                    return {"ok": True, "n": n}
+                return _job(steps)
+            if action == "test_drop":       # one move with the drop check, no stock change
+                def test(d):
+                    found = d.test_drop(pill)
+                    return {"ok": True, "detected": found,
+                            "checked": getattr(d, "piezo", True) is not None}
+                return _job(test)
+            if action == "beep":
+                from .hardware import PATTERNS
+                pattern = body.get("pattern", "test")
+                if pattern not in PATTERNS:
+                    return _err("Unknown pattern.")
+                safe(dispenser.driver.beep, pattern)
+                return jsonify(ok=True)
+            if action == "led":
+                display.led_test(4)
+                return jsonify(ok=True)
+            if action == "lcd_test":
+                display.show("0123456789ABCDEF", "abcdefghijklmnop", seconds=6)
+                return jsonify(display.status())
+            if action == "i2c_scan":
+                return jsonify(_i2c_scan())
+        except ValueError as e:
+            return _err(str(e))
+        return _err("Unknown action.", 404)
+
+    def _i2c_scan():
+        from .lcd import I2C_ADDRESSES
+        from .piezo import PiezoError, _smbus
+        try:
+            bus = _smbus()(config.LCD_I2C_BUS)
+        except PiezoError as e:
+            return {"ok": False, "error": str(e), "found": []}
+        except Exception as e:
+            return {"ok": False, "error": f"I2C bus {config.LCD_I2C_BUS} not available ({e}). Is I2C on?", "found": []}
+        found = []
+        try:
+            for a in range(0x03, 0x78):
+                try:
+                    bus.read_byte(a)
+                    found.append(a)
+                except OSError:
+                    pass
+        finally:
+            bus.close()
+        return {"ok": True, "found": [{"addr": f"0x{a:02X}", "lcd": a in I2C_ADDRESSES,
+                                       "adc": a == config.ADS1015_ADDR} for a in found]}
+
+    @app.post("/api/admin/sensor")
+    def admin_sensor():
+        """Drop-sensor calibration (same steps as hw_test.py piezo-calibrate) and a live view."""
+        from . import calib
+        body = request.get_json(silent=True) or {}
+        step = body.get("step")
+        try:
+            if step == "state":
+                return jsonify(calib.state())
+            if step == "reset":
+                return jsonify(calib.reset())
+            if step == "listen":            # live meter: 1 s at a time
+                secs = _num(body, "seconds", 0.3, 5, 1)
+                return _job(lambda d: d.listen(secs))
+            if step == "quiet":
+                return _job(lambda d: calib.record("quiet", d.listen(2.0)))
+            if step == "shake":             # every motor, briefly; compartments empty
+                def shake(d):
+                    out = None
+                    for p in config.PILLS:
+                        reading = d.listen(0, during=lambda p=p: d.spin(p, 0.6))
+                        out = calib.record("shake", reading, p["id"])
+                    return out
+                return _job(shake)
+            if step == "drop":
+                return _job(lambda d: calib.record("drop", d.listen(3.0)))
+            if step == "save":
+                saved = calib.save()
+                on = dispenser.driver.reload_drop_check()
+                return jsonify(saved=saved, active=on, state=calib.state())
+        except ValueError as e:
+            return _err(str(e))
+        return _err("Unknown step.", 404)
 
     @app.post("/api/admin/time")
     def admin_time():

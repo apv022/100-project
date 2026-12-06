@@ -149,6 +149,57 @@ class MotorAdminTest(Base):
         clock.reset()
 
 
+class AdminToolsSimTest(Base):
+    def test_motor_tools(self):
+        for body in ({"action": "spin", "pill": "pill1", "seconds": 0.2},
+                     {"action": "jog", "pill": "pill2", "degrees": 5, "reverse": True},
+                     {"action": "measure", "pill": "pill3", "seconds": 1},
+                     {"action": "step", "pill": "pill1", "n": 1},
+                     {"action": "beep", "pattern": "alarm"}, {"action": "led"}, {"action": "lcd_test"}):
+            self.assertEqual(self.c.post("/api/admin/hw", json=body).status_code, 200, body)
+        self.assertEqual(self.c.post("/api/admin/hw", json={"action": "spin", "pill": "pill1", "seconds": 99}).status_code, 400)
+        self.assertEqual(self.c.post("/api/admin/hw", json={"action": "jog", "pill": "x", "degrees": 5}).status_code, 404)
+        self.assertEqual(prescriptions.get("pill1")["remaining"], 30)      # tools never use pills
+        r = self.post("/api/admin/motor", pill="pill1", action="set", seconds_per_rev=1.4, degrees=180).get_json()
+        self.assertEqual((r["seconds_per_rev"], r["degrees"]), (1.4, 180.0))
+
+    def test_busy_while_dispensing(self):
+        from app.dispenser import dispenser as d
+        d._lock.acquire()
+        try:
+            r = self.c.post("/api/admin/hw", json={"action": "spin", "pill": "pill1", "seconds": 0.2})
+            self.assertEqual(r.status_code, 409)
+        finally:
+            d._lock.release()
+
+
+class SensorCalibrationTest(Base):
+    def test_guided_calibration_saves_and_activates(self):
+        from app import calib, hardware
+        hardware.CAL_FILE = os.path.join(config.DATA_DIR, "calibration.json")
+        readings = iter([1, 2, 1, 3, 7, 9, 8])          # quiet, 3 motor shakes, 3 drops (pulses)
+        drv = dispenser.driver
+        drv.listen = lambda secs, during=None: (during and during()) or {"unit": "pulses", "value": next(readings)}
+        drv.spin = lambda p, s, r=False: None
+        self.post("/api/admin/sensor", step="reset")
+        self.post("/api/admin/sensor", step="quiet")
+        st = self.post("/api/admin/sensor", step="shake").get_json()
+        self.assertEqual(st["shake"], 3)
+        for _ in range(3):
+            st = self.post("/api/admin/sensor", step="drop").get_json()
+        self.assertEqual(st["suggestion"]["save"]["min_pulses"], 4)        # above the shake, at most the softest drop
+        self.assertTrue(st["suggestion"]["good"])
+        r = self.post("/api/admin/sensor", step="save").get_json()
+        self.assertEqual(hardware.load_calibration()["piezo"]["min_pulses"], 4)
+        self.assertTrue(r["active"])
+        self.assertEqual(self.post("/api/admin/sensor", step="nope").status_code, 404)
+        calib.reset()
+
+    def test_cannot_save_without_drops(self):
+        self.post("/api/admin/sensor", step="reset")
+        self.assertEqual(self.post("/api/admin/sensor", step="save").status_code, 400)
+
+
 class LcdScreensTest(Base):
     def test_next_dose_and_low_stock(self):
         self.c.put("/api/prescriptions/pill1", json={"name": "Metformin"})

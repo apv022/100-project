@@ -69,6 +69,24 @@ class Dispenser:
             self._lock.release()
 
 
+def exclusive(fn):
+    """Run a hardware job (calibration, sensor test...) while nothing else moves.
+    Returns fn()'s result, or raises Busy."""
+    d = dispenser
+    if not d._lock.acquire(blocking=False):
+        raise Busy("The dispenser is busy, try again in a moment.")
+    try:
+        d.active = "admin"
+        return fn(d.driver)
+    finally:
+        d.active = None
+        d._lock.release()
+
+
+class Busy(Exception):
+    pass
+
+
 def turn(pill_id):
     """Admin calibration: one motor move only (no stock change, no drop check)."""
     d = dispenser

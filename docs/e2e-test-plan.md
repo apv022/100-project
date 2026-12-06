@@ -48,9 +48,11 @@ Admin → **Clear demo data**, so the history only has this test's results. Make
 
 | # | Do | Must happen |
 |---|----|-------------|
-| 1.1 | Admin → Motors: **Turn once** for each container, compartments **empty**, a marker line on each disc | each disc makes exactly one turn and stops on its line. Off? Tap *Short* or *Too far* and turn again until it lands |
-| 1.2 | Admin → **Beep**, then **Alarm 5 s** | a short beep; then 5 s of alarm, then quiet |
-| 1.3 | Admin → LCD: type `Hello` / `PillPal`, **Show** | the LCD shows it for 8 s, then goes back |
+| 1.1 | Admin → Motors: line each disc up (±3° / ±15°), then **Turn once**, compartments **empty**, a marker line on each disc | each disc makes exactly one turn and stops on its line. Off? Tap *Short* or *Too far* and turn again until it lands |
+| 1.1b | Admin → Sensor → **Calibrate drop detection** (Quiet, Motor shake, 3–5 Pill drops, Save), then **Test** each container with pills in | *Drop check on*; each test says **Pill detected ✓**; with a container empty it says *No pill detected* |
+| 1.2 | Admin → Devices → Buzzer: every pattern | each one sounds, quiet in between |
+| 1.3 | Admin → Devices → LCD: type `Hello` / `PillPal`, **Show**; then **Blink** the LED | the LCD shows it for 8 s, then goes back; the LED blinks |
+| 1.3b | Phone: install PillPal (README, *Install it as an app*) and open it from the home screen | opens full screen with the PillPal icon |
 | 1.4 | Tap the cup/film lightly while nothing is waiting | nothing happens (the pickup sensor only listens while a dose waits) |
 
 ---

@@ -8,7 +8,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PillPal">
+<meta name="mobile-web-app-capable" content="yes">
 <title>PillPal</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <script defer src="{{ url_for('static', filename='app.js') }}"></script>
 <script defer src="{{ url_for('static', filename='alpine.min.js') }}"></script>
@@ -214,6 +219,18 @@
     </div>
     <p class="footnote">Alerts always show in the app (bell and banner). Pop-ups and sounds work while the app is open: add it to the Home Screen and keep it open.</p>
 
+    <div class="group-title">App</div>
+    <div class="glass list">
+      <div class="list-row install-row">
+        <img class="app-icon" src="/static/icons/icon-192.png" alt="">
+        <span class="grow"><b>PillPal</b><small class="muted block" x-text="installText()"></small></span>
+        <button class="btn small tinted" x-show="installPrompt" @click="installApp()">Install</button>
+      </div>
+    </div>
+    <template x-if="showIosHint()">
+      <p class="footnote left">On iPhone: open this page in <b>Safari</b>, tap <b>Share</b> (square with an arrow), then <b>Add to Home Screen</b>.</p>
+    </template>
+
     <div class="group-title">Device</div>
     <div class="glass list">
       <button class="list-row" @click="go('admin')"><span class="row-icon" x-html="icon('bolt')"></span><span class="grow">Admin &amp; demo panel</span><span class="chev" x-html="icon('chevron')"></span></button>
@@ -223,98 +240,211 @@
     <p class="footnote">PillPal · class prototype, not for real medication.</p>
   </section>
 
-  <!-- ================= ADMIN / DEMO ================= -->
+  <!-- ================= ADMIN ================= -->
   <section x-show="tab==='admin'" class="stack">
     <button class="back" @click="go('settings')"><span x-html="icon('back')"></span>Settings</button>
-
-    <div class="glass card">
-      <div class="card-head"><span class="row-icon" x-html="icon('forward')"></span><b>Demo time</b></div>
-      <div class="admin-clock" x-text="clock"></div>
-      <div class="muted small" x-text="state.time_offset ? 'Demo time: ' + offsetText() + ' ahead of real time' : 'Real time'"></div>
-      <div class="chip-grid">
-        <button class="btn glass-btn" @click="skip(5)">+5 min</button>
-        <button class="btn glass-btn" @click="skip(20)">+20 min</button>
-        <button class="btn glass-btn" @click="skip(60)">+1 hour</button>
-        <button class="btn tinted" @click="skipNext()">Next dose</button>
-      </div>
-      <button class="btn glass-btn wide" x-show="state.time_offset" @click="resetTime()">Back to real time</button>
-      <p class="footnote left">Skipping never jumps over a dose: it stops right at it so the dose drops. +20 min after a drop sets off the buzzer.</p>
+    <div class="seg-tabs glass">
+      <template x-for="t in adminTabs" :key="t[0]">
+        <button :class="{sel: adminTab === t[0]}" @click="openAdminTab(t[0])"><span x-html="icon(t[2])"></span><span x-text="t[1]"></span></button>
+      </template>
     </div>
 
-    <div class="glass card">
-      <div class="card-head"><span class="row-icon" x-html="icon('pill')"></span><b>Fake sensor input</b></div>
-      <p class="muted small">Use these if the piezo misbehaves during a demo. They follow the same path as the real sensor.</p>
-      <div class="drop-grid">
-        <template x-for="c in state.containers" :key="'d'+c.id">
-          <button class="btn glass-btn drop-btn" :style="{'--c': c.color}" @click="fakeDrop(c)">
-            <span class="cdot"></span><span x-text="'Pill drop · ' + c.label"></span></button>
-        </template>
+    <!-- ---------- DEMO ---------- -->
+    <template x-if="adminTab === 'demo'"><div class="stack">
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('forward')"></span><b>Demo time</b></div>
+        <div class="admin-clock" x-text="clock"></div>
+        <div class="muted small" x-text="state.time_offset ? 'Demo time: ' + offsetText() + ' ahead of real time' : 'Real time'"></div>
+        <div class="chip-grid">
+          <button class="btn glass-btn" @click="skip(5)">+5 min</button>
+          <button class="btn glass-btn" @click="skip(20)">+20 min</button>
+          <button class="btn glass-btn" @click="skip(60)">+1 hour</button>
+          <button class="btn tinted" @click="skipNext()">Next dose</button>
+        </div>
+        <button class="btn glass-btn wide" x-show="state.time_offset" @click="resetTime()">Back to real time</button>
+        <p class="footnote left">Skipping stops at a dose instead of jumping over it, so the dose drops. +20 min after a drop sets off the buzzer.</p>
       </div>
-      <button class="btn primary green wide" :disabled="!state.pending.length" @click="fakePickup()">
-        <span x-html="icon('check')"></span>Cup picked up (I took it)</button>
-      <label class="list-row bare"><span class="grow">Trust the motor<small class="muted block">Count a pill even if the drop sensor hears nothing</small></span>
-        <span class="switch"><input type="checkbox" :checked="admin.drop_override" @change="setOverride($event.target.checked)"><i></i></span></label>
-    </div>
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('pill')"></span><b>Fake sensor input</b></div>
+        <p class="muted small">Backup for a demo: these go through the same code as the real sensor.</p>
+        <div class="drop-grid">
+          <template x-for="c in state.containers" :key="'d'+c.id">
+            <button class="btn glass-btn drop-btn" :style="{'--c': c.color}" @click="fakeDrop(c)">
+              <span class="cdot"></span><span x-text="'Pill drop · ' + c.label"></span></button>
+          </template>
+        </div>
+        <button class="btn primary green wide" :disabled="!state.pending.length" @click="fakePickup()">
+          <span x-html="icon('check')"></span>Cup picked up (I took it)</button>
+        <label class="list-row bare"><span class="grow">Trust the motor<small class="muted block">Count a pill even if the drop sensor hears nothing</small></span>
+          <span class="switch"><input type="checkbox" :checked="admin.drop_override" @change="setOverride($event.target.checked)"><i></i></span></label>
+      </div>
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('bell')"></span><b>Sample notifications</b></div>
+        <div class="chip-grid">
+          <template x-for="k in noteKinds" :key="k[0]">
+            <button class="btn glass-btn small" @click="fakeNote(k[0])" x-text="k[1]"></button>
+          </template>
+        </div>
+      </div>
+      <button class="btn glass-btn wide danger-text" @click="ask('Clear demo data?', 'Waiting doses, history and notifications are deleted. Prescriptions and the schedule stay.', 'Clear', () => clearDemo())">
+        <span x-html="icon('trash')"></span>Clear demo data</button>
+    </div></template>
 
-    <div class="glass card">
-      <div class="card-head"><span class="row-icon" x-html="icon('bell')"></span><b>Notifications &amp; buzzer</b></div>
-      <div class="chip-grid">
-        <template x-for="k in noteKinds" :key="k[0]">
-          <button class="btn glass-btn small" @click="fakeNote(k[0])" x-text="k[1]"></button>
-        </template>
-      </div>
-      <div class="row-btns">
-        <button class="btn glass-btn grow" @click="buzz('beep')"><span x-html="icon('speaker')"></span>Beep</button>
-        <button class="btn glass-btn grow danger-text" @click="buzz('alarm')"><span x-html="icon('speaker')"></span>Alarm 5 s</button>
-      </div>
-    </div>
-
-    <div class="glass card">
-      <div class="card-head"><span class="row-icon" x-html="icon('screen')"></span><b>LCD</b>
-        <span class="pill-chip" :class="admin.lcd && admin.lcd.connected ? 'ok' : ''" x-text="lcdStatus()"></span></div>
-      <div class="lcd" :class="{low: state.lcd && state.lcd.low}">
-        <div x-text="lcdLine(0)"></div><div x-text="lcdLine(1)"></div>
-      </div>
-      <div class="muted small" x-show="state.lcd && state.lcd.low">Low on pills: the red LED is on.</div>
-      <div class="lcd-form">
-        <input maxlength="16" placeholder="Line 1" x-model="lcdText[0]">
-        <input maxlength="16" placeholder="Line 2" x-model="lcdText[1]">
-        <button class="btn tinted" @click="lcdShow()">Show</button>
-      </div>
-    </div>
-
-    <div class="glass card">
-      <div class="card-head"><span class="row-icon" x-html="icon('refill')"></span><b>Motors: one turn per pill</b></div>
-      <p class="muted small">Calibrate here, inside the app, so the timing matches real use. Containers empty: mark the disc, tap <b>Turn once</b>. It stopped before the mark: <b>Short</b>. Past it: <b>Too far</b>. Repeat until it lands on the mark. Saved as you go.</p>
+    <!-- ---------- MOTORS ---------- -->
+    <template x-if="adminTab === 'motors'"><div class="stack">
+      <p class="footnote left">Compartments empty. Draw a line on each disc where it should rest (pocket away from the hole). Everything here is saved straight away.</p>
       <template x-for="c in state.containers" :key="'m'+c.id">
-        <div class="motor-row" :style="{'--c': c.color}">
-          <div class="motor-name"><span class="cdot"></span><b x-text="c.label"></b>
-            <span class="muted small" x-text="motorText(c.id)"></span></div>
+        <div class="glass card motor-card" :style="{'--c': c.color}">
+          <div class="motor-name"><span class="cdot"></span><b x-text="c.label"></b></div>
+          <div class="muted small motor-sub" x-text="motorText(c.id)"></div>
+
+          <div class="tool-label">1 · Line it up</div>
+          <div class="jog">
+            <button class="btn glass-btn" :disabled="!!working" @click="jog(c, 15, true)">−15°</button>
+            <button class="btn glass-btn" :disabled="!!working" @click="jog(c, 3, true)">−3°</button>
+            <button class="btn glass-btn" :disabled="!!working" @click="jog(c, 3, false)">+3°</button>
+            <button class="btn glass-btn" :disabled="!!working" @click="jog(c, 15, false)">+15°</button>
+          </div>
+
+          <div class="tool-label">2 · One pill = one turn</div>
           <div class="motor-btns">
-            <button class="btn small tinted" :disabled="state.busy" @click="motor(c, 'turn')">Turn once</button>
+            <button class="btn small tinted" :disabled="!!working" @click="motor(c, 'turn')">Turn once</button>
             <button class="btn small glass-btn" @click="motor(c, 'longer')">Short</button>
             <button class="btn small glass-btn" @click="motor(c, 'shorter')">Too far</button>
           </div>
+          <div class="hint">Stopped before the line: <b>Short</b>. Past it: <b>Too far</b>. Repeat until it lands on the line.</div>
+
+          <details class="more">
+            <summary>Speed &amp; angle</summary>
+            <div class="tool-label">Measure the speed</div>
+            <div class="inline-form">
+              <button class="btn small glass-btn" :disabled="!!working" @click="measure(c)">Run 2 s</button>
+              <input type="number" inputmode="decimal" step="0.05" min="0.1" placeholder="turns it made" x-model.number="turnsIn[c.id]">
+              <button class="btn small tinted" @click="saveTurns(c)">Save</button>
+            </div>
+            <div class="tool-label">Set directly</div>
+            <div class="inline-form">
+              <label>s / turn<input type="number" inputmode="decimal" step="0.001" x-model.number="sprIn[c.id]"></label>
+              <label>degrees / pill<input type="number" inputmode="numeric" x-model.number="degIn[c.id]"></label>
+              <button class="btn small tinted" @click="setMotor(c)">Save</button>
+            </div>
+            <button class="btn small glass-btn wide" :disabled="!!working" @click="stepTest(c)">Check: 3 turns in a row</button>
+          </details>
         </div>
       </template>
-      <div class="seg-row"><span class="muted small">Correction per tap</span>
+      <div class="seg-row glass card"><span class="muted small">Short / Too far correction</span>
         <div class="mini-seg"><template x-for="p in [1, 2, 5]" :key="p">
           <button :class="{sel: nudge === p}" @click="nudge = p" x-text="p + '%'"></button></template></div>
       </div>
-    </div>
+    </div></template>
 
-    <div class="glass card">
-      <div class="card-head"><span class="row-icon" x-html="icon('chip')"></span><b>Hardware status</b></div>
-      <div class="kv"><span>Driver</span><b x-text="admin.driver === 'sim' ? 'Simulation' : 'Real (GPIO)'"></b></div>
-      <div class="kv"><span>Drop sensor</span><b x-text="onOff(admin.drop_sensor)"></b></div>
-      <div class="kv warn-kv" x-show="!admin.drop_sensor && admin.drop_reason && admin.driver !== 'sim'"><span>Why off</span><b x-text="admin.drop_reason"></b></div>
-      <div class="kv"><span>Pickup sensor</span><b x-text="onOff(admin.pickup_sensor)"></b></div>
-      <div class="kv"><span>Buzzer</span><b x-text="onOff(admin.buzzer)"></b></div>
+    <!-- ---------- SENSOR ---------- -->
+    <template x-if="adminTab === 'sensor'"><div class="stack">
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('drop')"></span><b>Live sensor</b>
+          <span class="pill-chip" :class="admin.drop_sensor ? 'ok' : ''" x-text="admin.drop_sensor ? 'Drop check on' : 'Drop check off'"></span></div>
+        <div class="meter"><div :style="{width: meterPct() + '%'}"></div></div>
+        <div class="meter-row"><b class="meter-num" x-text="live.last === null ? '—' : live.last"></b>
+          <span class="muted" x-text="live.unit === 'V' ? 'volts jump' : 'knocks (pulses) per second'"></span></div>
+        <div class="muted small warn-text" x-show="live.idleHigh">The sensor pin sits HIGH: check resistor #1 to GND (guide step 7).</div>
+        <button class="btn wide" :class="live.on ? 'glass-btn danger-text' : 'tinted'" @click="toggleListen()"
+                x-text="live.on ? 'Stop listening' : 'Start listening'"></button>
+        <p class="footnote left">Tap the cup or drop a pill while listening. Doses can't drop while it listens.</p>
+      </div>
 
-    </div>
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('bolt')"></span><b>Calibrate drop detection</b></div>
+        <div class="cal-step">
+          <div><b>1 · Quiet</b><span class="muted small">2 s, hands off</span></div>
+          <span class="cal-val" x-text="cal.quiet ?? '—'"></span>
+          <button class="btn small glass-btn" :disabled="!!working" @click="calStep('quiet')">Measure</button>
+        </div>
+        <div class="cal-step">
+          <div><b>2 · Motor shake</b><span class="muted small">compartments EMPTY: each motor turns briefly</span></div>
+          <span class="cal-val" x-text="cal.shake ?? '—'"></span>
+          <button class="btn small glass-btn" :disabled="!!working" @click="calStep('shake')">Run</button>
+        </div>
+        <div class="cal-step">
+          <div><b>3 · Pill drops</b><span class="muted small">tap, then drop one pill into the cup within 3 s. Do 3–5.</span></div>
+          <span class="cal-val" x-text="(cal.drops || []).join(' · ') || '—'"></span>
+          <button class="btn small tinted" :disabled="!!working" @click="calStep('drop')" x-text="working === 'drop' ? 'Drop now!' : 'Listen'"></button>
+        </div>
+        <template x-if="cal.suggestion">
+          <div class="cal-result" :class="{bad: !cal.suggestion.good}">
+            <b x-text="calText()"></b>
+            <template x-for="w in cal.suggestion.warnings"><div class="note-line warn"><span x-html="icon('alert')"></span><span x-text="w"></span></div></template>
+          </div>
+        </template>
+        <div class="row-btns">
+          <button class="btn glass-btn" @click="calStep('reset')">Start over</button>
+          <button class="btn primary grow" :disabled="!cal.suggestion" @click="calSave()">Save</button>
+        </div>
+        <div class="muted small" x-show="admin.drop_cal" x-text="'Saved now: ' + savedCalText()"></div>
+      </div>
 
-    <button class="btn glass-btn wide danger-text" @click="ask('Clear demo data?', 'Waiting doses, history and notifications are deleted. Prescriptions and the schedule stay.', 'Clear', () => clearDemo())">
-      <span x-html="icon('trash')"></span>Clear demo data</button>
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('check')"></span><b>Test the drop check</b></div>
+        <p class="muted small">One real turn with pills in, checked by the sensor. Stock and history don't change.</p>
+        <div class="drop-grid">
+          <template x-for="c in state.containers" :key="'t'+c.id">
+            <button class="btn glass-btn drop-btn" :style="{'--c': c.color}" :disabled="!!working" @click="testDrop(c)">
+              <span class="cdot"></span><span x-text="'Test · ' + c.label"></span></button>
+          </template>
+        </div>
+        <p class="footnote left">Pickup ("I took it" by lifting the cup) needs no calibration: any knock 2 s after a drop counts. Try it: Demo → Pill drop, then lift the cup.</p>
+      </div>
+    </div></template>
+
+    <!-- ---------- DEVICES ---------- -->
+    <template x-if="adminTab === 'devices'"><div class="stack">
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('speaker')"></span><b>Buzzer</b></div>
+        <div class="chip-grid">
+          <template x-for="b in beeps" :key="b[0]">
+            <button class="btn glass-btn small" :class="{'danger-text': b[0] === 'alarm'}" @click="beepPattern(b[0])" x-text="b[1]"></button>
+          </template>
+        </div>
+      </div>
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('screen')"></span><b>LCD</b>
+          <span class="pill-chip" :class="admin.lcd && admin.lcd.connected ? 'ok' : ''" x-text="lcdStatus()"></span></div>
+        <div class="lcd" :class="{low: state.lcd && state.lcd.low}">
+          <div x-text="lcdLine(0)"></div><div x-text="lcdLine(1)"></div>
+        </div>
+        <div class="lcd-form">
+          <input maxlength="16" placeholder="Line 1" x-model="lcdText[0]">
+          <input maxlength="16" placeholder="Line 2" x-model="lcdText[1]">
+          <button class="btn tinted" @click="lcdShow()">Show</button>
+        </div>
+        <div class="row-btns">
+          <button class="btn small glass-btn grow" @click="hw({action: 'lcd_test'}, 'Test pattern for 6 s')">Test pattern</button>
+          <button class="btn small glass-btn grow" @click="i2cScan()">Scan I2C</button>
+        </div>
+        <template x-if="scan">
+          <div class="scan muted small">
+            <template x-if="!scan.ok"><span x-text="scan.error"></span></template>
+            <template x-if="scan.ok && !scan.found.length"><span>Nothing on the I2C bus: check SDA/SCL (often swapped), VCC and GND.</span></template>
+            <template x-for="f in scan.found"><span class="scan-item" x-text="f.addr + (f.lcd ? ' · LCD' : f.adc ? ' · ADC' : '')"></span></template>
+          </div>
+        </template>
+      </div>
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('alert')"></span><b>Low-stock LED</b>
+          <button class="btn small glass-btn" @click="hw({action: 'led'}, 'Blinking for 4 s')">Blink</button></div>
+        <div class="muted small" x-text="state.lcd && state.lcd.low ? 'On: a container is low.' : 'Off: nothing is low.'"></div>
+      </div>
+      <div class="glass card">
+        <div class="card-head"><span class="row-icon" x-html="icon('chip')"></span><b>Hardware status</b></div>
+        <div class="kv"><span>Driver</span><b x-text="admin.driver === 'sim' ? 'Simulation' : 'Real (GPIO)'"></b></div>
+        <div class="kv"><span>Drop sensor</span><b x-text="onOff(admin.drop_sensor)"></b></div>
+        <div class="kv warn-kv" x-show="!admin.drop_sensor && admin.drop_reason && admin.driver !== 'sim'"><span>Why off</span><b x-text="admin.drop_reason"></b></div>
+        <div class="kv"><span>Pickup sensor</span><b x-text="onOff(admin.pickup_sensor)"></b></div>
+        <div class="kv"><span>Buzzer</span><b x-text="onOff(admin.buzzer)"></b></div>
+        <template x-for="c in state.containers" :key="'s'+c.id">
+          <div class="kv"><span x-text="'Motor · ' + c.label"></span><b x-text="motorText(c.id)"></b></div>
+        </template>
+      </div>
+    </div></template>
   </section>
 </main>
 

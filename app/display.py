@@ -45,8 +45,10 @@ def screens(now=None):
     low = [(cid, rx) for cid, rx in rx_all.items()
            if prescriptions.supply(cid, rx, sched, settings)["refill_due"]]
 
-    if dispenser.active:
+    if dispenser.active in rx_all:
         return [("Dispensing...", _fit(prescriptions.label(dispenser.active)))], False, bool(low)
+    if dispenser.active:
+        return [("Admin test", "running...")], False, bool(low)
 
     waiting = doses.pending()
     if waiting:
@@ -83,6 +85,7 @@ class Display:
         self._flash_until = 0.0
         self._flash_lines = None
         self._retry_at = 0.0
+        self._led_test_until = 0.0
         self._lock = threading.Lock()
 
     @staticmethod
@@ -96,6 +99,10 @@ class Display:
 
     def start(self):
         threading.Thread(target=self._loop, name="display", daemon=True).start()
+
+    def led_test(self, seconds=4):
+        """Blink the low-stock LED for a few seconds (Admin > Devices)."""
+        self._led_test_until = time.monotonic() + seconds
 
     def show(self, line1, line2="", seconds=8):
         """Admin test message, shown for `seconds`."""
@@ -168,7 +175,8 @@ class Display:
             if changed or blink:
                 self._write(lines, backlight)
             if self._led:
-                self._led.value = 1 if low else 0
+                testing = time.monotonic() < self._led_test_until
+                self._led.value = (k % 2) if testing else (1 if low else 0)
         return lines
 
     def _loop(self):

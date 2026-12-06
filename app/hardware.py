@@ -210,6 +210,31 @@ class SimulatedDriver(Driver):
         log.info("[sim] calibration turn on %s", pill["id"])
         time.sleep(config.SIM_DISPENSE_SECONDS)
 
+    def spin(self, pill, seconds, reverse=False):
+        log.info("[sim] spin %s %.2f s%s", pill["id"], seconds, " backwards" if reverse else "")
+        time.sleep(min(seconds, config.SIM_DISPENSE_SECONDS))
+
+    def jog(self, pill, degrees, reverse=False):
+        self.spin(pill, 0.1, reverse)
+
+    def sensor_available(self):
+        return True
+
+    def listen(self, seconds, during=None):
+        import random
+        if during:
+            during()
+            return {"unit": "pulses", "value": random.randint(0, 2), "idle_high": False}
+        time.sleep(min(seconds, 1.0))
+        return {"unit": "pulses", "value": random.choice([0, 0, 0, 1, 6, 9]), "idle_high": False}
+
+    def reload_drop_check(self):
+        return True
+
+    def test_drop(self, pill):
+        time.sleep(config.SIM_DISPENSE_SECONDS)
+        return True
+
     def beep(self, pattern):
         log.info("[sim] beep: %s", pattern)
 
@@ -257,7 +282,7 @@ class GpioDriver(Driver):
             log.warning("drop sensor not calibrated (tools/hw_test.py piezo-calibrate): pills are not confirmed")
         if config.PICKUP_SENSOR and not lift:
             log.warning("pickup not calibrated (tools/hw_test.py pickup-calibrate): doses need the I took it button")
-        if drop or lift:
+        if drop or lift or config.DROP_SENSOR:      # open it even uncalibrated: the admin panel calibrates it
             from .piezo import PiezoError, PickupWatcher, open_sensor
             try:
                 self._pz = open_sensor()
@@ -352,6 +377,74 @@ class GpioDriver(Driver):
         finally:
             if self.pickup:
                 self.pickup.release()
+
+    # --- admin panel tools (the same jobs as tools/hw_test.py) ----------------
+    def spin(self, pill, seconds, reverse=False):
+        """Run one motor for `seconds` (speed measuring, freeing a jam)."""
+        self._quiet(lambda: run_motor(self.motors[pill["id"]], seconds, reverse))
+
+    def jog(self, pill, degrees, reverse=False):
+        """Nudge a disc by a few degrees to line it up. Uses the calibrated speed."""
+        spr = motor_cal(pill)["seconds_per_rev"] or 1.33
+        self.spin(pill, spr * degrees / 360, reverse)
+
+    def _quiet(self, fn):
+        """Run fn with the pickup listener deaf (motors aren't pickups)."""
+        if self.pickup:
+            self.pickup.hold()
+        try:
+            return fn()
+        finally:
+            if self.pickup:
+                self.pickup.release()
+
+    def sensor_available(self):
+        return self._pz is not None
+
+    def listen(self, seconds, during=None):
+        """How hard the piezo was hit over `seconds` (or while `during()` runs):
+        pulses for the GPIO-wired film, the biggest jump in volts for the amplifier."""
+        if self._pz is None:
+            raise DispenseError(self.drop_reason or "piezo sensor not available")
+        from .piezo import Recorder, is_digital
+        if is_digital(self._pz):
+            start = self._pz.pulses()
+            if during:
+                self._quiet(during)
+            else:
+                time.sleep(seconds)
+            return {"unit": "pulses", "value": self._pz.pulses() - start, "idle_high": bool(self._pz.dev.value)}
+        rec = Recorder(self._pz)
+        rec.start()
+        if during:
+            self._quiet(during)
+        else:
+            time.sleep(seconds)
+        return {"unit": "V", "value": round(rec.stop(), 3), "idle": round(rec.base, 3)}
+
+    def reload_drop_check(self):
+        """Pick up a freshly saved drop calibration without restarting the app."""
+        if self._pz is None:
+            return False
+        from .piezo import is_digital
+        cal = load_calibration().get("piezo")
+        digital = is_digital(self._pz)
+        if not cal or ("min_pulses" in cal) != digital:
+            return False
+        self.piezo = self._pz
+        if digital:
+            self.min_pulses, self.threshold = cal["min_pulses"], None
+        else:
+            self.threshold, self.min_pulses = cal["threshold"], None
+        self.drop_reason = None
+        return True
+
+    def test_drop(self, pill):
+        """One real move with the drop check, without touching the stock or history."""
+        ok = self._dispense_one(pill) if self.piezo is not None else None
+        if ok is None:
+            self.turn_only(pill)
+        return ok
 
     # --- cup pickup ---------------------------------------------------------
     @property
