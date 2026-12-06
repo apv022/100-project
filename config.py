@@ -8,15 +8,18 @@ DATA_DIR = os.environ.get("PILL_DATA_DIR", os.path.join(BASE_DIR, "data"))
 # The app's service loads it too; reading it here means the test tools see the
 # same settings. Real environment variables win.
 def _load_env_file(path):
+    found = {}
     try:
         with open(path) as f:
             for line in f:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:
                     k, v = line.split("=", 1)
-                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+                    found[k.strip()] = v.strip().strip('"').strip("'")   # last line wins, like systemd
     except OSError:
-        pass
+        return
+    for k, v in found.items():
+        os.environ.setdefault(k, v)
 
 
 _load_env_file(os.path.join(DATA_DIR, "pill.env"))
