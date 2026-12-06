@@ -455,10 +455,35 @@ def t_led(args):
     print("Didn't light? Long leg (+) to the pin side, short leg to the 330 ohm resistor and GND. Try flipping it.")
 
 
+def speaker_sweep():
+    """Play the buzzer as a PASSIVE one at several pitches, to find the loudest."""
+    from gpiozero import PWMOutputDevice
+    freqs = [1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]
+    print("Playing tones (as a passive buzzer). Note which number is LOUDEST.")
+    s = PWMOutputDevice(config.SPEAKER_PIN, active_high=not config.SPEAKER_ACTIVE_LOW, frequency=1000, initial_value=0)
+    try:
+        for f in freqs:
+            s.frequency = f
+            print(f"  {f} Hz")
+            s.value = 0.5
+            time.sleep(0.7)
+            s.value = 0
+            time.sleep(0.4)
+    finally:
+        s.close()
+    print("Much louder than before? It's a passive buzzer. Make it permanent (use your loudest number):\n"
+          '  echo "PILL_SPEAKER_KIND=passive" >> data/pill.env\n'
+          '  echo "PILL_SPEAKER_FREQ=2500" >> data/pill.env\n'
+          "then test again: python3 tools/hw_test.py speaker   (and restart the app)\n"
+          "All about as faint? It's an active buzzer on 3.3 V: see guide step 13, 'Too quiet'.")
+
+
 def t_speaker(args):
     from app.hardware import make_speaker, play
     if config.SPEAKER_PIN is None:
         sys.exit("No speaker fitted (SPEAKER_PIN is None in config.py).")
+    if args.sweep:
+        return speaker_sweep()
     s = make_speaker()
     print(f"Buzzer on GPIO{config.SPEAKER_PIN} ({config.SPEAKER_KIND}). It should be QUIET now.")
     try:
@@ -467,7 +492,8 @@ def t_speaker(args):
             play(s, pattern)
             time.sleep(0.6)
         print("Beeped each time and quiet in between: done. Buzzes nonstop: I/O wire on the wrong pin,\n"
-              "or VCC on 5 V instead of 3.3 V. Only clicks: it's a passive one, set SPEAKER_KIND = \"passive\".")
+              "or VCC on 5 V instead of 3.3 V. Only clicks or very faint: it's probably a passive one, try:\n"
+              "  python3 tools/hw_test.py speaker --sweep")
     finally:
         s.close()
 
@@ -611,7 +637,8 @@ def main(argv=None):
     s.add_argument("--lifts", type=int, default=3)
     s.add_argument("--set", type=float, help="save this threshold in volts (higher = less sensitive)")
     sub.add_parser("pickup").add_argument("-s", "--seconds", type=float, default=60.0)
-    sub.add_parser("speaker")
+    sub.add_parser("speaker").add_argument("--sweep", action="store_true",
+                                           help="try it as a passive buzzer at several pitches")
     sub.add_parser("led")
     for name, default in (("button", 20.0), ("lcd", 10.0)):
         sub.add_parser(name).add_argument("-s", "--seconds", type=float, default=default)

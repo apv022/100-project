@@ -4,6 +4,23 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("PILL_DATA_DIR", os.path.join(BASE_DIR, "data"))
 
+# Local settings for this Pi: data/pill.env (KEY=VALUE lines, e.g. PILL_DRIVER=gpio).
+# The app's service loads it too; reading it here means the test tools see the
+# same settings. Real environment variables win.
+def _load_env_file(path):
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+
+_load_env_file(os.path.join(DATA_DIR, "pill.env"))
+
 # Web server: localhost only. Reach it from other devices with `tailscale serve`.
 HOST = os.environ.get("PILL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PILL_PORT", "5000"))
@@ -44,10 +61,12 @@ PICKUP_MIN_HITS = 1       # after the cool-off, this many knocks... (1 = any vib
 PICKUP_WINDOW = 0.5       # ...within this many seconds = a pickup (one tap or bump doesn't count)
 # Optional extras, not part of the current build (None = not fitted):
 SPEAKER_PIN = 6           # buzzer I/O: GPIO6 = physical 31 (None = no buzzer). Guide step 13.
-SPEAKER_KIND = "active"   # "active": beeps by itself when switched on (MH-FMD, the usual one)
+SPEAKER_KIND = os.environ.get("PILL_SPEAKER_KIND", "active")
+                          # "active": beeps by itself when switched on (MH-FMD, the usual one)
                           # "passive": only clicks unless the Pi makes the tone (SPEAKER_FREQ)
 SPEAKER_ACTIVE_LOW = True # MH-FMD sounds when its I/O is LOW. GPIO6 is pulled HIGH at boot, so it stays quiet.
-SPEAKER_FREQ = 4000
+SPEAKER_FREQ = int(os.environ.get("PILL_SPEAKER_FREQ", "4000"))   # passive only: the tone; loudest near
+                          # the buzzer's resonance (find it with `hw_test.py speaker --sweep`)
 BUTTON_PIN = None         # "I took it" button to GND on e.g. 14
 # 16x2 LCD (1602A) on the front, guide step 12:
 #   "i2c"  PCF8574T backpack: SDA = physical 3 (GPIO2), SCL = physical 5 (GPIO3). Needs I2C on.

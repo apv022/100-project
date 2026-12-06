@@ -496,7 +496,28 @@ python3 tools/hw_test.py speaker
 |---------------|-----|
 | Buzzes nonstop | VCC is on 5 V: move it to physical 1 (3.3 V). Or I/O is on the wrong pin |
 | Nothing | I/O not on physical 31; VCC/GND loose |
-| Only clicks | it's a passive buzzer: set `SPEAKER_KIND = "passive"` in `config.py` |
+| Only clicks, or very faint | probably a passive buzzer: see *Too quiet* below |
+
+### Too quiet
+
+1. **Peel the sticker** off the top of the round buzzer, if there is one (often says "remove seal after washing"). It muffles it a lot.
+2. **Check if it's passive.** Some MH-FMD boards are the passive kind: switched on and off they only click or hiss faintly; they need the Pi to play a tone. Try:
+
+   ```bash
+   python3 tools/hw_test.py speaker --sweep
+   ```
+
+   It plays tones from 1000 to 5000 Hz. If they're **much louder** than before, it's passive. Keep the loudest number, e.g. 2500:
+
+   ```bash
+   echo "PILL_SPEAKER_KIND=passive" >> data/pill.env
+   ```
+   ```bash
+   echo "PILL_SPEAKER_FREQ=2500" >> data/pill.env
+   ```
+
+   Run `python3 tools/hw_test.py speaker` again: every pattern should now be a clear tone. Then restart the app (`sudo systemctl restart pill-dispenser`).
+3. **All tones equally faint:** it's an active buzzer on 3.3 V, which is as loud as this module safely gets on the Pi (on 5 V it can't be switched off). Point it out of the case through a hole, don't cover it.
 
 The app uses it only with the real hardware (`PILL_DRIVER=gpio`, step 11). Restart the app after testing: `sudo systemctl start pill-dispenser`.
 
