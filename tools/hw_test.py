@@ -629,5 +629,21 @@ def main(argv=None):
      "speaker": t_speaker, "led": t_led, "button": t_button, "lcd": t_lcd, "lcd-pins": t_lcd_pins, "lcd-scan": t_lcd_scan}[args.test](args)
 
 
+def friendly_main():
+    """Turn the common "pin already in use" crash into a clear next step."""
+    try:
+        main()
+    except Exception as e:
+        text = f"{type(e).__name__}: {e}"
+        if "busy" in text.lower() or "in use" in text.lower():
+            sys.exit(
+                "\nA GPIO pin is already in use by another program (" + str(e) + ").\n"
+                "Usually that's the app. Stop it, then run this test again:\n"
+                "  sudo systemctl stop pill-dispenser\n"
+                "Still busy on GPIO4? 1-Wire is on: sudo raspi-config > Interface Options > 1-Wire > No, then reboot.\n"
+                "Still busy on GPIO7/8/9? SPI is on: sudo raspi-config > Interface Options > SPI > No, then reboot.")
+        raise
+
+
 if __name__ == "__main__":
-    main()
+    friendly_main()

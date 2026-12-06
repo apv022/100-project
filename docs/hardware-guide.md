@@ -56,6 +56,8 @@ sudo reboot
 sudo systemctl stop pill-dispenser
 ```
 
+`./install.sh` (and a reboot) **starts the app again**, so stop it again after either. If a test says **"GPIO busy"** or "pin in use", the app is still running.
+
 ---
 
 ## Step 1: Power rails for the motor boards
