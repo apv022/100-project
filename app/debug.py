@@ -143,3 +143,35 @@ def shell(cmd, token):
 
 def lock(token):
     _tokens.pop(token, None)
+
+
+# ---- update / restart without sudo ---------------------------------------
+def restart_soon(delay=1.5):
+    """Quit the app shortly; systemd (Restart=always) starts it again on the
+    current code within a few seconds. No sudo needed."""
+    import threading
+
+    def bye():
+        log.warning("restarting the app (from Admin > Debug)")
+        os._exit(0)
+    threading.Timer(delay, bye).start()
+
+
+def update(token):
+    """git pull + Python packages, then restart. Like ./install.sh without the
+    sudo parts (system packages, service file), which rarely change."""
+    if not _valid(token):
+        raise PermissionError("Locked: enter the password.")
+    log.warning("web shell: update")
+    pull = _run(["git", "-C", REPO, "pull", "--ff-only"], 120)
+    out = "$ git pull\n" + pull["output"]
+    if pull["code"] != 0:
+        return {"output": out + "\nUpdate stopped: git pull failed.", "code": pull["code"], "restarting": False}
+    pip = os.path.join(REPO, "venv", "bin", "pip")
+    if os.path.exists(pip):
+        req = _run([pip, "install", "-q", "-r", os.path.join(REPO, "requirements.txt")], 300)
+        out += "\n$ pip install -r requirements.txt\n" + req["output"]
+        if req["code"] != 0:
+            return {"output": out + "\nUpdate stopped: pip failed.", "code": req["code"], "restarting": False}
+    restart_soon()
+    return {"output": out + "\nRestarting the app: reload the page in about 10 seconds.", "code": 0, "restarting": True}

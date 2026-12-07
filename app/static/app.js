@@ -611,6 +611,20 @@ function dispenser() {
         try { localStorage.setItem('pillpalShellHist', JSON.stringify(this.dbg.history)); } catch (e) { /* ignore */ }
       } finally { this.working = null; }
     },
+    async appAction(what) {
+      this.working = what;
+      try {
+        const r = await this.post('/api/admin/debug', { [what]: true, token: this.dbg.token });
+        if (!r.ok) { if (r.status === 403) this.dbg.token = null; return this.fail(r, 'Could not ' + what); }
+        this.dbg.out = r.data;
+        if (r.data.restarting) {
+          this.dbg.token = null;
+          try { sessionStorage.removeItem('pillpalShell'); } catch (e) { /* ignore */ }
+          this.say('Restarting: the page reloads by itself', 'ok');
+          setTimeout(() => location.reload(), 9000);
+        }
+      } finally { this.working = null; }
+    },
     histStep(d) {
       const h = this.dbg.history;
       if (!h.length) return;

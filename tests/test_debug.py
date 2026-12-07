@@ -68,6 +68,18 @@ class DebugTest(unittest.TestCase):
         self.assertEqual(r.status_code, 403)
         self.assertIn("Too many", r.get_json()["error"])
 
+    def test_restart_and_update_need_the_password(self):
+        restarts = []
+        real = debug.restart_soon
+        self.addCleanup(setattr, debug, "restart_soon", real)
+        debug.restart_soon = lambda delay=1.5: restarts.append(delay)
+        self.assertEqual(self.post({"restart": True, "token": "x"}).status_code, 403)
+        token = self.post({"password": "right-pass"}).get_json()["token"]
+        r = self.post({"restart": True, "token": token}).get_json()
+        self.assertTrue(r["restarting"])
+        self.assertEqual(len(restarts), 1)
+        self.assertEqual(self.post({"update": True, "token": "x"}).status_code, 403)
+
     def test_timeout(self):
         config.SHELL_TIMEOUT = 1
         token = self.post({"password": "right-pass"}).get_json()["token"]

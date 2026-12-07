@@ -481,6 +481,14 @@ def create_app(start_scheduler=True):
             if body.get("lock"):
                 debug.lock(body.get("token"))
                 return jsonify(ok=True)
+            if body.get("update"):
+                return jsonify(title="Update", **debug.update(body.get("token")))
+            if body.get("restart"):
+                if not debug._valid(body.get("token")):
+                    raise PermissionError("Locked: enter the password.")
+                debug.restart_soon()
+                return jsonify(title="Restart", output="Restarting the app: reload the page in about 10 seconds.",
+                               code=0, restarting=True)
             return jsonify(debug.shell(body.get("cmd"), body.get("token")))
         except PermissionError as e:
             return _err(str(e), 403)

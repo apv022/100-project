@@ -428,10 +428,14 @@
             <div class="hist-chips" x-show="dbg.history.length">
               <template x-for="(h, i) in dbg.history.slice(0, 6)" :key="i"><button @click="dbg.cmd = h" x-text="h"></button></template>
             </div>
-            <button class="btn small glass-btn" @click="lockShell()">Lock</button>
+            <div class="row-btns">
+              <button class="btn small tinted grow" :disabled="!!working" @click="appAction('update')">Update (git pull) &amp; restart</button>
+              <button class="btn small glass-btn" :disabled="!!working" @click="appAction('restart')">Restart</button>
+              <button class="btn small glass-btn" @click="lockShell()">Lock</button>
+            </div>
           </div>
         </template>
-        <p class="footnote left">One command at a time, up to 60 s, as the app's user (use <code>sudo</code> for root). No interactive programs (nano, top): use <code>cat</code>, <code>tail</code>, <code>top -bn1</code>. Every command is written to the app's log.</p>
+        <p class="footnote left">One command at a time, up to 60 s, as the app's user. No interactive programs (nano, top, sudo asking a password): use <code>cat</code>, <code>tail</code>, <code>top -bn1</code>. Never type a password into a command: every command is written to the app's log. <b>Update</b> = <code>git pull</code> + restart, no sudo needed; run <code>./install.sh</code> over SSH only when the guide says so.</p>
       </div>
 
       <template x-if="dbg.out">
