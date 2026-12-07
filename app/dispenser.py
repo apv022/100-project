@@ -69,12 +69,14 @@ class Dispenser:
             self._lock.release()
 
 
-def exclusive(fn):
+def exclusive(fn, wait=4.0):
     """Run a hardware job (calibration, sensor test...) while nothing else moves.
-    Returns fn()'s result, or raises Busy."""
+    Waits up to `wait` seconds for a job already running (e.g. the live sensor
+    meter's last second) instead of failing straight away. Returns fn()'s result,
+    or raises Busy."""
     d = dispenser
-    if not d._lock.acquire(blocking=False):
-        raise Busy("The dispenser is busy, try again in a moment.")
+    if not d._lock.acquire(timeout=wait):
+        raise Busy("The dispenser is busy (a dose is dropping). Try again in a moment.")
     try:
         d.active = "admin"
         return fn(d.driver)
@@ -93,10 +95,10 @@ def turn(pill_id):
     pill = PILLS.get(pill_id)
     if pill is None:
         return _result(False, "unknown", "Unknown container.")
-    if not d._lock.acquire(blocking=False):
+    if not d._lock.acquire(timeout=4.0):
         return _result(False, "busy", "Dispenser is busy, try again in a moment.")
     try:
-        d.active = pill_id
+        d.active = "admin"
         d.driver.turn_only(pill)
         runs = getattr(d.driver, "last_runs", {}).get(pill_id)
         msg = f"Turned once ({runs[1]:.2f} s)." if runs else "Turned once."

@@ -112,7 +112,7 @@
           <div class="tile-name" x-text="c.label"></div>
           <button class="btn small tinted" :disabled="state.busy || c.remaining <= 0"
                   @click="ask('Dispense ' + c.label + '?', 'One pill drops into the cup now.', 'Dispense', () => dispense(c.id))"
-                  x-text="state.busy === c.id ? 'Dropping…' : c.remaining <= 0 ? 'Empty' : 'Dispense'"></button>
+                  x-text="state.busy === c.id ? 'Dropping…' : state.busy === 'admin' ? 'Testing…' : c.remaining <= 0 ? 'Empty' : 'Dispense'"></button>
         </div>
       </template>
     </div>

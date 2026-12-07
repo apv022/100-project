@@ -66,6 +66,7 @@ function dispenser() {
     live: { on: false, last: null, unit: 'pulses', idleHigh: false },
     cal: {},
     scan: null,
+    _listening: null,
     installPrompt: null,
     installed: false,
     toast: { text: '', kind: '' },
@@ -183,6 +184,7 @@ function dispenser() {
     statusText() {
       if (this.offline) return 'Offline';
       if (this.state.alarm) return 'Take pills';
+      if (this.state.busy === 'admin') return 'Testing';
       if (this.state.busy) return 'Dispensing';
       return 'Ready';
     },
@@ -475,6 +477,7 @@ function dispenser() {
       }
     },
     async hw(body, okMsg) {
+      await this.stopListen();
       this.working = body.action;
       try {
         const r = await this.post('/api/admin/hw', body);
@@ -516,18 +519,27 @@ function dispenser() {
       return Math.min(100, Math.round(100 * v / (this.live.unit === 'V' ? 1.5 : 20)));
     },
     async toggleListen() {
-      this.live.on = !this.live.on;
-      while (this.live.on && this.tab === 'admin' && this.adminTab === 'sensor') {
-        const r = await this.post('/api/admin/sensor', { step: 'listen', seconds: 1 });
-        if (!r.ok) { this.fail(r, 'Sensor problem'); this.live.on = false; break; }
-        this.live.last = r.data.value;
-        this.live.unit = r.data.unit;
-        this.live.idleHigh = !!r.data.idle_high;
-      }
+      if (this.live.on) return this.stopListen();
+      this.live.on = true;
+      this._listening = (async () => {
+        while (this.live.on && this.tab === 'admin' && this.adminTab === 'sensor') {
+          const r = await this.post('/api/admin/sensor', { step: 'listen', seconds: 1 });
+          if (!r.ok) { this.fail(r, 'Sensor problem'); break; }
+          this.live.last = r.data.value;
+          this.live.unit = r.data.unit;
+          this.live.idleHigh = !!r.data.idle_high;
+          await new Promise(res => setTimeout(res, 250));   // a gap, so doses and other jobs get a turn
+        }
+        this.live.on = false;
+      })();
+    },
+    // Stop the live meter and wait for its last listen to finish (it holds the hardware).
+    async stopListen() {
       this.live.on = false;
+      if (this._listening) { await this._listening; this._listening = null; }
     },
     async calStep(step, quiet) {
-      this.live.on = false;
+      await this.stopListen();
       this.working = step;
       try {
         const r = await this.post('/api/admin/sensor', { step });
@@ -539,6 +551,7 @@ function dispenser() {
       }
     },
     async calSave() {
+      await this.stopListen();
       const r = await this.post('/api/admin/sensor', { step: 'save' });
       if (!r.ok) return this.fail(r, 'Could not save');
       this.cal = r.data.state;
@@ -618,6 +631,7 @@ function dispenser() {
       return t;
     },
     async motor(c, action) {
+      await this.stopListen();
       const r = await this.post('/api/admin/motor', { pill: c.id, action, pct: this.nudge });
       if (!r.ok) return this.fail(r, 'Motor problem');
       this.say(action === 'turn' ? r.data.message
