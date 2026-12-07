@@ -80,6 +80,18 @@ class DebugTest(unittest.TestCase):
         self.assertEqual(len(restarts), 1)
         self.assertEqual(self.post({"update": True, "token": "x"}).status_code, 403)
 
+    def test_sudo_gets_the_password_without_it_being_logged(self):
+        token = self.post({"password": "right-pass"}).get_json()["token"]
+        # stand-in for sudo: show that the askpass helper hands over the password
+        r = self.post({"cmd": 'echo sudo-test; "$SUDO_ASKPASS"; echo "$SUDO_ASKPASS" > /tmp/claude-0/askpass-path',
+                       "token": token}).get_json()
+        self.assertIn("right-pass", r["output"])
+        path = open("/tmp/claude-0/askpass-path").read().strip()
+        self.assertFalse(os.path.exists(path))                      # helper removed afterwards
+        with self.assertLogs("debug", "WARNING") as logs:
+            self.post({"cmd": "echo sudo again", "token": token})
+        self.assertFalse(any("right-pass" in m for m in logs.output))
+
     def test_timeout(self):
         config.SHELL_TIMEOUT = 1
         token = self.post({"password": "right-pass"}).get_json()["token"]

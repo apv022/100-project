@@ -3,6 +3,7 @@ doesn't need SSH. See config.WEB_SHELL for why the shell is off by default."""
 import hmac
 import logging
 import os
+import re
 import subprocess
 
 import config
@@ -30,10 +31,10 @@ DIAGNOSTICS = {
 }
 
 
-def _run(args, timeout, shell=False):
+def _run(args, timeout, shell=False, env=None):
     try:
         p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=REPO, shell=shell,
-                           executable="/bin/bash" if shell else None)
+                           executable="/bin/bash" if shell else None, env=env)
         out, code = (p.stdout or "") + (p.stderr or ""), p.returncode
     except FileNotFoundError:
         cmd = args if isinstance(args, str) else args[0]
@@ -57,6 +58,7 @@ def diagnostic(name):
 
 # ---- shell, unlocked with the app user's login password -------------------
 _tokens = {}          # token -> expiry (monotonic)
+_secrets = {}         # token -> the password it was unlocked with (memory only, for sudo)
 _fails = []           # times of recent wrong passwords
 LOCKOUT_TRIES, LOCKOUT_SECONDS = 5, 300
 
@@ -118,6 +120,7 @@ def unlock(password):
         raise PermissionError(f"Wrong password for {config.SHELL_ACCOUNT}.")
     token = secrets.token_urlsafe(24)
     _tokens[token] = now + config.SHELL_UNLOCK_MINUTES * 60
+    _secrets[token] = password
     log.warning("web shell: unlocked")
     return token
 
@@ -127,6 +130,7 @@ def _valid(token):
     now = time.monotonic()
     for t in [t for t, exp in _tokens.items() if exp < now]:
         del _tokens[t]
+        _secrets.pop(t, None)
     return bool(token) and any(hmac.compare_digest(token, t) for t in _tokens)
 
 
@@ -137,12 +141,42 @@ def shell(cmd, token):
     cmd = str(cmd or "").strip()
     if not cmd:
         raise ValueError("Type a command.")
-    log.warning("web shell: %s", cmd)          # every command ends up in the app's log
-    return _run(cmd, config.SHELL_TIMEOUT, shell=True)
+    log.warning("web shell: %s", cmd)          # every command ends up in the app's log (never the password)
+    if not re.search(r"\bsudo\b", cmd):
+        return _run(cmd, config.SHELL_TIMEOUT, shell=True)
+    return _with_sudo(cmd, _secret_for(token))
+
+
+def _secret_for(token):
+    return next((v for t, v in _secrets.items() if hmac.compare_digest(token, t)), "")
+
+
+def _with_sudo(cmd, password):
+    """`sudo` works without a terminal: it asks a tiny helper script for the
+    password (sudo -A). The helper and the password file exist only while the
+    command runs, readable only by the app's user."""
+    import shutil
+    import tempfile
+    d = tempfile.mkdtemp(prefix="pillpal-sudo-")
+    try:
+        pw = os.path.join(d, "pw")
+        helper = os.path.join(d, "askpass")
+        fd = os.open(pw, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(password + "\n")
+        with open(helper, "w") as f:
+            f.write(f"#!/bin/sh\ncat '{pw}'\n")
+        os.chmod(helper, 0o700)
+        env = {**os.environ, "SUDO_ASKPASS": helper}
+        script = 'sudo() { command sudo -A "$@"; }\n' + cmd
+        return _run(script, config.SHELL_TIMEOUT, shell=True, env=env)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def lock(token):
     _tokens.pop(token, None)
+    _secrets.pop(token, None)
 
 
 # ---- update / restart without sudo ---------------------------------------
